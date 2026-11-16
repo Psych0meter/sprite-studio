@@ -681,36 +681,46 @@ def _tidy(canvas, pal, outline=True, style="dark"):
     return out
 
 
+def _grid_phase(rgb, fg, g):
+    """Where the model's pixel grid really starts: (ox, oy), the expected start moved by up to half a block
+    to where the blocks are the most uniform (the model may draw its pixels a little off the grid)."""
+    k, w, h = g["k"], g["w"], g["h"]
+    H, W = fg.shape
+    best = (g["ox"], g["oy"])
+    if k < 2:
+        return best
+    luma = _luma(rgb)
+    scores = {}
+    r = k // 2
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            ox, oy = g["ox"] + dx, g["oy"] + dy
+            # The first whole block inside the render: a grid that starts off the image (a sprite that
+            # fills its canvas, shifted left or up) is read from its next block, not from pixel 0, which
+            # would score the unshifted grid under the shifted grid's name.
+            x0, y0 = ox + k * (-(ox // k) if ox < 0 else 0), oy + k * (-(oy // k) if oy < 0 else 0)
+            nx, ny = (min(W, ox + w * k) - x0) // k, (min(H, oy + h * k) - y0) // k
+            if nx < 1 or ny < 1:
+                continue
+            blk = luma[y0 : y0 + ny * k, x0 : x0 + nx * k].reshape(ny, k, nx, k)
+            m = fg[y0 : y0 + ny * k, x0 : x0 + nx * k].reshape(ny, k, nx, k)
+            var = blk.var(axis=(1, 3))
+            full = m.all(axis=(1, 3))
+            # (equal scores: the grid nearest to the expected one)
+            scores[(ox, oy)] = (var[full].mean() if full.any() else 1e9, abs(dx) + abs(dy))
+    return min(scores, key=scores.get) if scores else best
+
+
 def _grid_sample(rgb, fg, pal, g, search=True, edge=0.5):
     """One sprite pixel per k x k block of the render, on the grid of the
     init image (or of the training images): opaque when most of the block
     is body (edge: the share, 0.5 by default), coloured by the block's most
-    common (palette-snapped) colour.
-    The model may draw its pixels a little off that grid, so the phase that
-    makes the blocks the most uniform is used."""
+    common (palette-snapped) colour."""
     k, w, h = g["k"], g["w"], g["h"]
     snapped = _snap(rgb, pal)
     codes = (snapped[..., 0].astype(np.int64) << 16) | (snapped[..., 1].astype(np.int64) << 8) | snapped[..., 2]
     H, W = fg.shape
-    best = (g["ox"], g["oy"])
-    if search and k >= 2:
-        luma = _luma(rgb)
-        scores = {}
-        r = k // 2
-        for dy in range(-r, r + 1):
-            for dx in range(-r, r + 1):
-                ox, oy = g["ox"] + dx, g["oy"] + dy
-                x0, y0 = max(ox, 0), max(oy, 0)
-                nx, ny = (min(W, ox + w * k) - x0) // k, (min(H, oy + h * k) - y0) // k
-                if nx < 1 or ny < 1:
-                    continue
-                blk = luma[y0 : y0 + ny * k, x0 : x0 + nx * k].reshape(ny, k, nx, k)
-                m = fg[y0 : y0 + ny * k, x0 : x0 + nx * k].reshape(ny, k, nx, k)
-                var = blk.var(axis=(1, 3))
-                full = m.all(axis=(1, 3))
-                scores[(ox, oy)] = var[full].mean() if full.any() else 1e9
-        if scores:
-            best = min(scores, key=scores.get)
+    best = _grid_phase(rgb, fg, g) if search else (g["ox"], g["oy"])
     ox, oy = best
     out = np.zeros((h, w, 4), np.uint8)
     for j in range(h):

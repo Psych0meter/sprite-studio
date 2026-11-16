@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Clean-up**: sprites that fill their canvas (64, 128 or 256 px at 512 px) were often read half a pixel block off the grid the model drew on, which scrambled a quarter or more of their pixels into speckle and thickened their outlines. The grid search compared shifted grids on the wrong part of the render. Earlier results can be read again without a new render: *Clean up again* on a variant.
+
 ## [0.3.4] - 2026-11-10
 
 ### Added
