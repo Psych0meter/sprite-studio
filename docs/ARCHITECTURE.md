@@ -49,7 +49,7 @@ scripts/
 |---|---|
 | `$PX_LORA_HOME/<model>/model.json` | a model (format below) |
 | `$PX_LORA_HOME/<model>/sprites/` | its sprites; `.trash/` holds removed ones |
-| `$PX_LORA_HOME/<model>/dataset[_xl]/` | training set: `img/<repeats>_<trigger>/` images and captions, `sheet.png`, `captions.csv` |
+| `$PX_LORA_HOME/<model>/dataset[_xl]/` | training set: `img/<times>_<trigger>/` images and captions (one folder per number of times its images are seen in an epoch: several when the set is balanced), `sheet.png`, `captions.csv` |
 | `$PX_LORA_HOME/<model>/output[_xl]/` | training runs: `<trigger>-0000NN.safetensors`, `sample/`, `logs/`, `sample_prompts.txt` |
 | `$PX_LORA_HOME/.palettes/<id>.json` | palettes |
 | `$PX_LORA_HOME/.templates/*.json` | extra template sets |
@@ -119,8 +119,17 @@ it).
 
 `train_lora.sh dataset` calls `pxmodel.py dataset`: every trained sprite
 framed on green at the kind's pixel grid (relit when the model asks and the
-sprite reads as lit from below), its caption next to it, `repeats` from the
-model or about 300 steps per epoch. `train` runs sd-scripts'
+sprite reads as lit from below), its caption next to it. How often an image
+is seen per epoch (`sprite_repeats`) comes from the model's `repeats`, or
+about 300 steps per epoch, spread by `sprite_weights` when the model's
+`balance` is on: a design drawn n times (`similar_groups`: sprites of one
+group and kind whose shape-and-shade signatures are within `SIMILAR` of a
+set's first sprite) weighs n^-0.5 per drawing, and the sprites of a kind
+with less weight than the biggest weigh up to 3 times more. sd-scripts reads
+the count from the image's folder name, so a balanced set has several
+`<times>_<trigger>` folders. `pxmodel.py check` reports on the same numbers
+(pixel scale per kind, steps, designs, words, sprites) without changing
+anything. `train` runs sd-scripts'
 `train_network.py` (SD 1.5) or `sdxl_train_network.py` (SDXL) with the
 precision picked from the card and the memory savers; preview prompts come
 from `pxmodel.py previews`.

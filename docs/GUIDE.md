@@ -157,9 +157,44 @@ faithfully, takes a training run of its own, and can copy its sprites more.
 Start with one model and distinct group words; split the groups it still
 mixes up.
 
+### 3.5 Check
+
+The **Check** tab of a model reads it and its sprites and lists what would
+hold back what it makes, the worst first, each with what to do. Nothing is
+changed. The Train page shows a line when the check finds a problem. It looks at:
+
+- **Pixel size**: how many render pixels one sprite pixel gets. The base
+  model draws details about 8 pixels wide. A 64 px kind at 512 px gets 8: fine.
+  A 128 px kind gets 4: soft and speckled. A 192 or 256 px kind gets 2: its
+  pixels are learned and drawn as noise. Turn on the kind's *Second pass*
+  (5.1), train with SDXL (twice the pixels), or use a smaller kind.
+- **Training length**: steps per epoch and in total. A style is usually
+  learned in 1500 to 4000 steps; far past that, the LoRA copies its sprites,
+  their noise included. *Repeats* set by hand on a model with hundreds of
+  sprites is the usual cause: 0 (automatic) is the safe value.
+- **Variants**: how many different designs the sprites really are. Ten
+  redraws of one ship are one design; see *Balance* in 4.1.
+- **Words**: a group with no keywords and no words per sprite gives every
+  sprite of a kind the same caption, so words you add when generating were
+  never learned; an *own words from* pattern with no bracketed part.
+- **The sprites**: soft (half-transparent) edges, more than 64 colours,
+  sprites bigger than their kind, sprites in no group; preview prompts
+  without the trigger word.
+
+The same from the command line: `pxmodel.py check <model> [--base sdxl]`.
+
 ## 4. Training
 
 ### 4.1 A good training set
+
+- **Different designs, not variants**: sprites generated from one another
+  (the same ship redrawn ten times) teach that ship ten times. With
+  **Balance the training set** on (a model's Settings; on by default) the
+  variants of one design are seen less often (ten variants count like about
+  three sprites), and a kind with few designs is seen more often next to a
+  kind with many, up to three times. The training set's `captions.csv` lists
+  how often each image is seen. Sprites that a LoRA made are a weaker lesson
+  than drawn ones: they carry its noise back into the next training.
 
 - **One consistent style**: the LoRA learns what the images share.
 - **Enough images**: about 20 per group or more; a group of 5 is too few.
@@ -227,8 +262,9 @@ made, use a palette's *Light from the top* slider (section 7).
 
 1. **Base model**: SD 1.5 or SDXL (downloaded on first use, about 7 GB).
 2. **Training set**: built from the model; check the sheet and the captions
-   (each caption can be edited). *Repeats* 0 means about 300 steps per
-   epoch, whatever the number of sprites.
+   (each caption can be edited). *Repeats* 0 (the default) means about
+   300 steps per epoch, or one per sprite when there are more sprites than
+   that.
 3. **Train**: epochs (12 for SD 1.5, 8 for SDXL), rank (32; 16 for SDXL),
    learning rate (1e-4), precision (*Automatic*: bf16 on RTX 30 and newer,
    fp16 on RTX 20, full precision on older cards). The app stops ComfyUI

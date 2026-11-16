@@ -1150,15 +1150,28 @@ def train_info(cat: str, model: str = "sd15") -> dict:
         "data_dir": str(data),
     }
     rows = []
-    img_dir = next(iter(sorted((data / "img").glob(f"*_{c['trigger']}"))), None) if (data / "img").is_dir() else None
-    if img_dir:
-        for f in sorted(img_dir.glob("*.png")):
+    # One folder per number of times its images are seen in an epoch (<times>_<trigger>): a balanced set has several.
+    img_dirs = sorted((data / "img").glob(f"*_{c['trigger']}")) if (data / "img").is_dir() else []
+    steps = 0
+    for d in img_dirs:
+        times = int(d.name.split("_")[0]) if d.name.split("_")[0].isdigit() else 1
+        for f in d.glob("*.png"):
             txt = f.with_suffix(".txt")
-            rows.append({"id": f.stem, "image": str(f), "caption": txt.read_text().strip() if txt.exists() else ""})
+            rows.append(
+                {
+                    "id": f.stem,
+                    "image": str(f),
+                    "caption": txt.read_text().strip() if txt.exists() else "",
+                    "repeats": times,
+                }
+            )
+            steps += times
+    rows.sort(key=lambda x: x["id"])
     info["dataset"] = {
         "exists": bool(rows),
         "count": len(rows),
-        "repeats": int(img_dir.name.split("_")[0]) if img_dir else None,
+        "repeats": round(steps / len(rows), 2) if rows else None,
+        "steps": steps,
         "sheet": str(data / "sheet.png") if (data / "sheet.png").exists() else "",
         "rows": rows,
         "mtime": (data / "sheet.png").stat().st_mtime if (data / "sheet.png").exists() else None,
@@ -2891,7 +2904,10 @@ def models_summary() -> list[dict]:
                     {k: g.get(k, "") for k in ("id", "label", "words", "enabled", "palette")} for g in m["groups"]
                 ],
                 "kinds": [
-                    {k: kk.get(k, 0) for k in ("id", "label", "words", "size", "denoise", "fill", "tile", "edge")}
+                    {
+                        k: kk.get(k, 0)
+                        for k in ("id", "label", "words", "size", "denoise", "fill", "tile", "edge", "passes")
+                    }
                     for kk in m["kinds"]
                 ],
                 "sprites": len(list(sd.glob("*.png"))) if sd.is_dir() else 0,
@@ -3017,6 +3033,9 @@ async def api_model_save(mid: str, request: Request):
         "project",
         "relight",
         "fill",
+        "balance",
+        "mirror",
+        "colours",
     ):
         if k in b:
             m[k] = b[k]
@@ -3371,6 +3390,16 @@ async def api_model_sprites(mid: str, request: Request):
             m["sprites"].pop(n, None)
     pm().save(m)
     return {"ok": True}
+
+
+@app.get("/api/models/{mid}/check")
+def api_model_check(mid: str, base: str = "sd15", epochs: int = 0):
+    """What stands between the model and good sprites (pxmodel.check): findings, the worst first. Reads only."""
+    m = model_cfg(mid, write=False)
+    if base not in BASES:
+        raise HTTPException(400, "base is sd15 or sdxl")
+    found = pm().check(m, base, max(0, min(200, epochs)))
+    return {"findings": found, "problems": sum(1 for f in found if f["level"] == "problem")}
 
 
 @app.post("/api/models/{mid}/duplicates")

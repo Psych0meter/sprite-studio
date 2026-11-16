@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Models**: a **Check** tab reads a model and its sprites and lists what would hold back its results, the worst first, each with what to do: sprite pixels too small for the base model (a 192 px kind gets 2 render pixels per sprite pixel at 512 px), a training far longer than a style needs, how many different designs the sprites really are, captions that say nothing, soft-edged or oversized sprites. The Train page says when it finds a problem. Also `pxmodel.py check <model>`.
+- **Training**: *Balance the training set* (a model's Settings, on by default). Variants of one design are seen less often (ten redraws of a ship count like about three sprites) and a kind with few designs is seen more often next to a crowded one, so neither takes over. `captions.csv` lists how often each image is seen. Build the training set again to use it.
+
+### Changed
+
+- **Models**: a new model's *Repeats* is 0 (automatic, about 300 steps per epoch) instead of 4, which made a model with hundreds of sprites train for far too long. Existing models keep their value; the Check tab says when it is too high.
+
 ### Fixed
 
 - **Clean-up**: sprites that fill their canvas (64, 128 or 256 px at 512 px) were often read half a pixel block off the grid the model drew on, which scrambled a quarter or more of their pixels into speckle and thickened their outlines. The grid search compared shifted grids on the wrong part of the render. Earlier results can be read again without a new render: *Clean up again* on a variant.
