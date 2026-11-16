@@ -317,6 +317,20 @@ Model, group, kind, then where to start:
 symmetry (mirror one half), green parts (keep a sprite's own greens), the
 fill, the palette, the results' name.
 
+What is generated follows the model's own sprites in three ways (a model's
+Settings):
+
+- **Symmetry of new designs**: a sprite made from a description or a sketch
+  is mirrored about its own middle when 8 in 10 of the group's sprites are
+  symmetric (*Automatic*), always, or never. A remaster follows its original.
+- **Colours kept**: 0 keeps as many colours as the model's sprites use (the
+  extra shades a render adds read as noise); or a number, 2 to 256.
+- **Second pass** (a kind's checkbox, in Groups and kinds): the kind is
+  rendered a second time at twice the size (a light repaint of the first
+  render), so a 128 px sprite gets 8 render pixels per sprite pixel instead of
+  4. For kinds above 64 px with SD 1.5. It takes about four times longer per
+  image, and needs more GPU memory (1024 px with SD 1.5).
+
 The page shows which LoRA the model uses (and which epoch it is) and refuses
 to start when none is installed.
 

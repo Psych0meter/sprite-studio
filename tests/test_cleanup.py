@@ -42,3 +42,32 @@ def test_a_sprite_that_fills_its_canvas_is_read_on_its_own_grid(tmp_path):
         both = (got[..., 3] > 0) & (truth[..., 3] > 0)
         assert both.mean() > 0.85, shift
         assert (got[both][:, :3] == truth[both][:, :3]).all(), shift
+
+
+def test_tidying_keeps_a_drawn_detail_and_removes_speckle():
+    c = np.zeros((9, 9, 4), np.uint8)
+    c[...] = (100, 60, 140, 255)
+    c[3, 3, :3] = (250, 240, 255)  # a light: far from its surroundings
+    c[5, 5, :3] = (108, 66, 148)  # speckle: a near shade
+    out = pxtool._tidy(c, np.array([[100, 60, 140], [0, 0, 0]]), outline=False)
+    assert tuple(out[3, 3, :3]) == (250, 240, 255)
+    assert tuple(out[5, 5, :3]) == (100, 60, 140)
+
+
+def test_a_new_design_is_mirrored_about_its_own_middle():
+    c = np.zeros((16, 16, 4), np.uint8)
+    for x in range(2, 10):  # drawn left of the canvas's middle, with a nick on its right side
+        c[4:12, x] = (x * 20, 0, 0, 255)
+    c[4:6, 9] = 0
+    out = pxtool.mirror_about_axis(c, "left")
+    cols = np.nonzero((out[..., 3] > 0).any(axis=0))[0]
+    assert (cols[0], cols[-1]) == (4, 11)  # centred
+    assert (out == out[:, ::-1]).all()
+    assert out[8, 4, 0] == 40 and out[8, 11, 0] == 40  # the left half, on both sides
+    assert pxtool.mirror_about_axis(c, "right")[8, 4, 0] == 180
+
+
+def test_the_grid_of_a_start_image_follows_a_bigger_render():
+    g = {"k": 4, "w": 128, "h": 96, "ox": 0, "oy": 64, "canvas": 512}
+    assert pxtool._scale_grid(g, 1024) == {"k": 8, "w": 128, "h": 96, "ox": 0, "oy": 128, "canvas": 1024}
+    assert pxtool._scale_grid(g, 512) == g

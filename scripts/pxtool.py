@@ -636,7 +636,10 @@ def _symmetric(path, threshold=0.9):
     return (a & m).sum() / max(1, (a | m).sum()) >= threshold
 
 
-def _tidy(canvas, pal, outline=True, style="dark"):
+SPECK = 72  # how far (summed over red, green, blue) a lone pixel may be from its surroundings to count as speckle
+
+
+def _tidy(canvas, pal, outline=True, style="dark", speck=SPECK):
     """Pixel-art tidying at the final size: lone pixels that match none of
     their 8 neighbours take the neighbourhood's colour (the speckle the
     model leaves), and the edge of the silhouette gets a dark outline, as in
@@ -660,7 +663,11 @@ def _tidy(canvas, pal, outline=True, style="dark"):
                 v, c = np.unique(others, return_counts=True)
                 if c.max() >= 3:
                     best = int(v[c.argmax()])
-                    out[y, x, :3] = (best >> 16 & 255, best >> 8 & 255, best & 255)
+                    new = (best >> 16 & 255, best >> 8 & 255, best & 255)
+                    # Only a near shade of its surroundings is speckle; a pixel that stands out (a light,
+                    # a rivet, a highlight) was drawn on purpose and stays.
+                    if sum(abs(int(p) - q) for p, q in zip(canvas[y, x, :3], new, strict=True)) <= speck:
+                        out[y, x, :3] = new
     if not outline:
         return out
     darkest = pal[np.argmin(_luma(pal))]
@@ -780,6 +787,52 @@ def _legacy_fit(rgb, fg, pal, size, margin, mirror):
     return canvas
 
 
+def _scale_grid(g, canvas):
+    """The grid of an init image, for a render that is a whole number of times bigger than it (a second
+    render pass at twice the size): the same sprite pixels, each that many times bigger."""
+    f = canvas // max(1, int(g.get("canvas") or canvas))
+    if f <= 1:
+        return g
+    return dict(g, k=g["k"] * f, ox=g["ox"] * f, oy=g["oy"] * f, canvas=g["canvas"] * f)
+
+
+def mirror_about_axis(canvas, side="left"):
+    """The sprite made left-right symmetric about its own axis, then centred. The axis is the one, within an
+    eighth of the drawing's width of its middle, about which the silhouette overlaps its mirror image the
+    most (a model rarely draws a ship exactly in the middle of its canvas). side: the half that is kept."""
+    alpha = canvas[..., 3] > 0
+    xs = np.nonzero(alpha.any(axis=0))[0]
+    if not len(xs):
+        return canvas
+    h, w = alpha.shape
+    x0, x1 = int(xs[0]), int(xs[-1])
+    mid2 = x0 + x1 + 1  # twice the middle of the drawing (an axis may fall between two pixels)
+    reach = max(1, (x1 - x0 + 1) // 8) * 2
+    best, best_score = mid2, -1.0
+    for a2 in range(mid2 - reach, mid2 + reach + 1):
+        idx = a2 - 1 - np.arange(w)  # the column each column mirrors onto
+        ok = (idx >= 0) & (idx < w)
+        mir = np.zeros_like(alpha)
+        mir[:, ok] = alpha[:, idx[ok]]
+        score = (alpha & mir).sum() / max(1, (alpha | mir).sum()) - abs(a2 - mid2) * 1e-4
+        if score > best_score:
+            best, best_score = a2, score
+    out = np.zeros_like(canvas)
+    for x in range(w):
+        src = x if (x * 2 + 1 < best) == (side == "left") else best - 1 - x
+        if 0 <= src < w:
+            out[:, x] = canvas[:, src]
+    shift = (w - best) // 2  # the axis to the middle of the canvas
+    if shift:
+        moved = np.zeros_like(out)
+        if shift > 0:
+            moved[:, shift:] = out[:, : w - shift]
+        else:
+            moved[:, :shift] = out[:, -shift:]
+        out = moved
+    return out
+
+
 def flatten_background(src, dst, key=KEY, tol=70):
     """The render with its background made the pure key colour: the model's greens drift from image to image
     (a darker or bluer green), which makes a grid of previews look uneven. Only the green reached from the
@@ -801,7 +854,7 @@ def tile_post(src, dst, size, orig=None, grid=None, keep_edge=0, feather=4):
     img = Image.open(src).convert("RGB")
     if grid:
         with open(grid) as fh:
-            g = json.load(fh)
+            g = _scale_grid(json.load(fh), img.width)
     else:
         g = grid_for(size, size, img.width)
     w, h, k = g["w"], g["h"], g["k"]
@@ -937,7 +990,7 @@ def post(
     elif not legacy:
         if grid:
             with open(grid) as fh:
-                g = json.load(fh)
+                g = _scale_grid(json.load(fh), fg.shape[0])
         else:
             g = grid_for(size, size, canvas=fg.shape[0])
         canvas = _grid_sample(rgb, fg, pal, g, edge=max(0.1, min(0.9, float(edge))))
@@ -946,11 +999,14 @@ def post(
             return
         ow, _oh = g["w"], g["h"]
         if mirror in ("left", "right"):
-            half = ow // 2
-            if mirror == "left":
-                canvas[:, ow - half :] = canvas[:, :half][:, ::-1]
-            else:
-                canvas[:, :half] = canvas[:, ow - half :][:, ::-1]
+            if orig or keep_mask:  # a remaster: the original's own axis, the middle of its canvas
+                half = ow // 2
+                if mirror == "left":
+                    canvas[:, ow - half :] = canvas[:, :half][:, ::-1]
+                else:
+                    canvas[:, :half] = canvas[:, ow - half :][:, ::-1]
+            else:  # a new design: wherever the model drew its middle
+                canvas = mirror_about_axis(canvas, mirror)
     else:
         canvas = _legacy_fit(rgb, fg, pal, size, margin, mirror)
         ow = size

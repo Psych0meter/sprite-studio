@@ -82,17 +82,29 @@ mask init denoise size refs palette fill tile edge`), then `prompt:`, `negative:
 
 1. `pxmodel.py prompt` builds the prompt (trigger, group and kind words and
    keywords, extra words, colour words from reference sprites or the
-   palette), the negative prompt, size, denoise, palette and fill.
+   palette), the negative prompt, size, denoise, palette and fill, and what
+   follows the model's own sprites: `mirror` for a new design (`new_mirror`:
+   the model's setting, or left when 8 in 10 of the group's sprites are
+   symmetric), `colours` (the model's, or what 9 in 10 of the reference
+   sprites stay within) and the kind's `passes`.
 2. With a starting sprite, `pxtool.py init` scales it by the whole factor
    `k = canvas // size` onto flat green at the canvas size and writes the
    grid (`init.png.json`); a touch-up also writes the mask.
 3. `pxcomfy.py` checks the LoRA and base model exist in ComfyUI, uploads the
-   images and runs the workflow (txt2img, img2img, or masked img2img).
+   images and runs the workflow (txt2img, img2img, or masked img2img). A
+   kind with `passes: 2` adds the second pass (`--hires 2`: the decoded image
+   scaled up twice with hard edges, then repainted at denoise 0.35), so the
+   render is twice the canvas and each sprite pixel twice as big; the
+   clean-up scales the init's grid to the render it gets (`_scale_grid`).
 4. `pxtool.py post` per render: background removed by flood fill from the
    border (key colour and its shades), loose specks dropped, holes filled,
    palette of at most `--max-colours` (2 to 256, 64 by default) colours from the render, one sprite pixel per
-   `k x k` block (majority vote, grid phase searched), or a fit to the
-   requested *fill*; lone pixels tidied, dark outline, mirror; then the
+   `k x k` block (majority vote; `_grid_phase` moves the grid by up to half a
+   block to where the blocks are the most uniform), or a fit to the
+   requested *fill*; lone pixels that are a near shade of their surroundings
+   tidied (`SPECK`; a pixel that stands out is a drawn detail and stays), dark
+   outline, mirror (a remaster about the middle of its canvas, a new design
+   about its own best axis and then centred: `mirror_about_axis`); then the
    palette (relight, tune, match, snap) and the touch-up merge. The
    clean-up's settings (`--max-colours`, `--edge`, `--min-part`, `--key-tol`,
    `--no-outline`, `--outline-style dark|selective`, `--no-tidy`, `--mirror`, `--palette`, `--fill`) are
