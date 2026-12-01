@@ -418,6 +418,12 @@ model as training sprites (the originals stay), to train a model on what
 another one made well. **View bin** lists what was deleted, with *Put back* and *Erase* for
 each.
 
+The list shows when each result was **created** and, if it changed since, when it was
+**last edited** (editing, cleaning up again, recolouring or deleting a sprite counts as an
+edit, and never moves the creation date). *Sort by* picks the order: *Created* (the
+default), *Last edited* or *Name*; the button next to it reverses it. The choice is
+remembered in your browser.
+
 ### 6.1 The gallery
 
 Results are working files: you delete them. The **Gallery** keeps what you

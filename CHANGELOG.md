@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Results**: each result shows when it was *created* and when it was *last edited*, and the list can be sorted by either (or by name), newest or oldest first. The choice is remembered in the browser. Results made before this version get the earliest date their folder shows (their job file or raw renders), noted once.
+
+### Changed
+
+- **Results**: the list is ordered by creation date by default. Editing, cleaning up again, recolouring or deleting a sprite used to move its result to the top of the list; it now only changes the *last edited* date.
+
 ## [0.3.4] - 2026-11-10
 
 ### Added

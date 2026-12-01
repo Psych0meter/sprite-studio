@@ -1268,6 +1268,20 @@ routes.results = async (main, _parts, params) => {
   let current = params.get("path") || (items.find((i) => !i.empty) || items[0] || {}).path;
   let filter = "";
   let typeFilter = "all";
+  // The order of the list: when a result was made, when it was last changed (editing or deleting a sprite counts), or its name.
+  const SORTS = { created: "Created", mtime: "Last edited", name: "Name" };
+  let sortKey = "created", sortDesc = true;
+  try {
+    const saved = JSON.parse(localStorage.getItem("results.sort") || "{}");
+    if (SORTS[saved.key]) { sortKey = saved.key; sortDesc = saved.desc !== false; }
+  } catch { /* light per-viewer convenience only */ }
+  const sortItems = (list) => {
+    const by = sortKey === "name" ? (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" }) : (a, b) => (a[sortKey] || 0) - (b[sortKey] || 0);
+    // (name: A to Z first, the dates: newest first, until the arrow says otherwise)
+    const flip = sortKey === "name" ? (sortDesc ? 1 : -1) : (sortDesc ? -1 : 1);
+    return [...list].sort((a, b) => flip * by(a, b) || a.title.localeCompare(b.title));
+  };
+  const dates = (i) => [`created ${fmtTime(i.created || i.mtime)}`, i.mtime - (i.created || i.mtime) > 120 ? `, edited ${fmtTime(i.mtime)}` : ""];
 
   // Deleting moves the folders to the output folder's .bin: they can be put back until the bin is emptied.
   const removeResults = async (body, what) => {
@@ -1339,9 +1353,16 @@ routes.results = async (main, _parts, params) => {
       } }, "Empty bin") : null);
   };
 
+  const saveSort = () => { try { localStorage.setItem("results.sort", JSON.stringify({ key: sortKey, desc: sortDesc })); } catch { /* ignored */ } };
+  const dirLabel = () => (sortKey === "name" ? (sortDesc ? "A→Z" : "Z→A") : (sortDesc ? "Newest" : "Oldest"));
   const drawList = () => {
     listPanel.innerHTML = "";
     listPanel.append(binBar(), h("input", { type: "text", placeholder: "Filter by name", value: filter, oninput: (e) => { filter = e.target.value; drawItems(); } }),
+      h("div", { class: "row", style: { gap: "6px", margin: "8px 0 0" } },
+        h("span", { class: "small muted" }, "Sort by"),
+        h("select", { "aria-label": "Sort the results by", onchange: (e) => { sortKey = e.target.value; saveSort(); drawItems(); } },
+          Object.entries(SORTS).map(([k, label]) => h("option", { value: k, selected: k === sortKey }, label))),
+        h("button", { class: "btn sm ghost", type: "button", id: "results-sort-dir", onclick: () => { sortDesc = !sortDesc; saveSort(); drawItems(); } }, dirLabel())),
       h("div", { style: { margin: "10px 0" } }, seg([{ id: "all", label: "All" }, { id: "single", label: "Runs" }, { id: "batch", label: "Batches" }, { id: "matrix", label: "LoRA tests" }],
         typeFilter, (v) => { typeFilter = v; drawItems(); })));
     const box = h("div", { class: "list" });
@@ -1349,7 +1370,9 @@ routes.results = async (main, _parts, params) => {
     const drawItems = () => {
       const keep = box.scrollTop;
       box.innerHTML = "";
-      const shown = items.filter((i) => (typeFilter === "all" || i.type === typeFilter) && i.title.toLowerCase().includes(filter.toLowerCase()));
+      const dirBtn = document.getElementById("results-sort-dir");
+      if (dirBtn) { dirBtn.textContent = dirLabel(); dirBtn.title = "Click to reverse the order"; }
+      const shown = sortItems(items.filter((i) => (typeFilter === "all" || i.type === typeFilter) && i.title.toLowerCase().includes(filter.toLowerCase())));
       if (!shown.length) box.append(h("p", { class: "muted small" }, "Nothing here."));
       for (const i of shown) {
         box.append(h("div", { class: "list-item" + (i.path === current ? " on" : ""), tabindex: 0,
@@ -1360,7 +1383,8 @@ routes.results = async (main, _parts, params) => {
             h("div", { class: "s" }, i.type === "batch" ? h("span", { class: "tag amber" }, "batch") : i.type === "matrix" ? h("span", { class: "tag" }, "LoRA test") : null,
               i.empty ? [" ", h("span", { class: "tag bad", title: "Nothing was rendered: see the job's log on the Jobs page" }, "empty")] : null,
               i.busy ? [" ", h("span", { class: "tag" }, "running")] : null,
-              " ", i.type === "matrix" ? `${i.count} subjects` : i.type === "batch" ? `${i.count} of ${i.planned || i.tried} sprites` : `${i.count} variants`, ", ", ago(i.mtime)),
+              " ", i.type === "matrix" ? `${i.count} subjects` : i.type === "batch" ? `${i.count} of ${i.planned || i.tried} sprites` : `${i.count} variants`),
+            h("div", { class: "s muted", title: "Editing or deleting a sprite changes the last edited date, never the created one" }, dates(i)),
             ownerBadge(i) || i.access === "write" ? h("div", { class: "row", style: { gap: "6px", marginTop: "3px" } }, ownerBadge(i),
               i.access === "write" ? h("button", { class: "btn sm ghost", type: "button", style: { padding: "0 6px", minHeight: "20px" },
                 onclick: (e) => { e.stopPropagation(); shareDialog("result", i.path.split("/").pop(), i.title, async () => { items = await api("/results"); drawItems(); }); } }, "Share") : null) : null)));
@@ -1431,7 +1455,7 @@ routes.results = async (main, _parts, params) => {
     const drawBody = () => {
       if (d.type === "single") {
         body.append(h("div", { class: "panel" },
-          h("div", { class: "panel-head" }, h("div", {}, h("h2", {}, d.name), h("div", { class: "small muted" }, fmtTime(d.mtime))),
+          h("div", { class: "panel-head" }, h("div", {}, h("h2", {}, d.name), h("div", { class: "small muted" }, `Created ${fmtTime(d.created || d.mtime)}, last edited ${fmtTime(d.mtime)}`)),
             h("div", { class: "row" }, h("button", { class: "btn sm ghost", title: d.path, onclick: () => { navigator.clipboard && navigator.clipboard.writeText(d.path); toast("Folder path copied"); } }, "Copy folder path"),
               delBtn(d.path, `the result ${d.name}`))),
           d.prompt ? h("p", { class: "small muted" }, d.prompt) : null,
@@ -1469,7 +1493,7 @@ routes.results = async (main, _parts, params) => {
 
   // Live updates, every 30 s while the page is open: the list on the left picks up new and changing results, and a
   // result a job is still writing is patched in place (only the sprites that changed are redrawn, nothing else flickers).
-  const itemsSig = (list) => list.map((i) => [i.path, i.count, i.tried, i.busy, i.empty, i.cover].join()).join("|");
+  const itemsSig = (list) => list.map((i) => [i.path, i.count, i.tried, i.busy, i.empty, i.cover, i.mtime].join()).join("|");
   const patchView = async () => {
     const shown = current;
     let d2;

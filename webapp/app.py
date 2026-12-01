@@ -967,11 +967,42 @@ def result_set(folder: Path) -> dict:
         "params": head,
         "done": (folder / ".done").exists(),
         "mtime": folder.stat().st_mtime,
+        "created": result_created(folder),
     }
 
 
 def _variants(d: Path) -> list[Path]:
     return [v for v in d.glob("*.png") if is_variant(v)]
+
+
+def result_created(d: Path) -> float:
+    """When a result folder was made. The folder's own date moves with every edit or delete inside it, so the date is
+    kept in a `.created` file; a result that has none gets the earliest date the folder shows (its job file, its raw
+    renders, its birth time where the system keeps one) and the file is written then, with the folder's date put back."""
+    marker = d / ".created"
+    try:
+        return float(marker.read_text().strip())
+    except (OSError, ValueError):
+        pass
+    try:
+        st = d.stat()
+    except OSError:
+        return 0.0
+    found = [st.st_mtime]
+    birth = getattr(st, "st_birthtime", 0)
+    if birth:
+        found.append(birth)
+    for pat in ("job.txt", "*/*/job.txt", "raw/*.png"):
+        for f in d.glob(pat):
+            with contextlib.suppress(OSError):
+                found.append(f.stat().st_mtime)
+    made = min(found)
+    try:
+        marker.write_text(f"{made:.3f}\n")
+        os.utime(d, (st.st_atime, st.st_mtime))  # (adding the file must not count as an edit)
+    except OSError:
+        pass
+    return made
 
 
 def _scan_result(d: Path, mtime: float) -> list[dict]:
@@ -991,6 +1022,7 @@ def _scan_result(d: Path, mtime: float) -> list[dict]:
                 "tried": len(sets),
                 "classes": classes,
                 "mtime": max([mtime] + [s.stat().st_mtime for s in sets]),
+                "created": result_created(d),
                 "cover": cover,
                 "empty": not made,
             }
@@ -1005,6 +1037,7 @@ def _scan_result(d: Path, mtime: float) -> list[dict]:
                 "title": d.name[7:],
                 "count": len(sheets),
                 "mtime": mtime,
+                "created": result_created(d),
                 "cover": sheets[0] if sheets and made else "",
                 "empty": not made,
             }
@@ -1022,6 +1055,7 @@ def _scan_result(d: Path, mtime: float) -> list[dict]:
                 "kind": kind,
                 "count": len(vs),
                 "mtime": mtime,
+                "created": result_created(d),
                 "cover": str(sorted(vs)[0]) if vs else "",
                 "done": (d / ".done").exists(),
                 "empty": not vs,
@@ -1061,7 +1095,7 @@ def scan_results() -> list[dict]:
                 )
                 if planned:
                     i["planned"] = planned
-    items.sort(key=lambda i: -i["mtime"])
+    items.sort(key=lambda i: -i["created"])
     return items
 
 
