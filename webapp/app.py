@@ -464,6 +464,10 @@ class Jobs:
                 )
                 if running >= MAX_CPU_JOBS_PER_USER:
                     raise HTTPException(429, f"you already have {running} jobs running: try again in a moment")
+            if kind != "update" and any(
+                j["kind"] == "update" and j["status"] in ("running", "queued") for j in self.jobs.values()
+            ):
+                raise HTTPException(409, "an update is running: start this when it is done")
             if lane == "gpu" and len(self.queue) >= MAX_QUEUED:
                 raise HTTPException(
                     429, f"{MAX_QUEUED} jobs are already waiting: wait for some to finish or cancel some"
@@ -967,11 +971,42 @@ def result_set(folder: Path) -> dict:
         "params": head,
         "done": (folder / ".done").exists(),
         "mtime": folder.stat().st_mtime,
+        "created": result_created(folder),
     }
 
 
 def _variants(d: Path) -> list[Path]:
     return [v for v in d.glob("*.png") if is_variant(v)]
+
+
+def result_created(d: Path) -> float:
+    """When a result folder was made. The folder's own date moves with every edit or delete inside it, so the date is
+    kept in a `.created` file; a result that has none gets the earliest date the folder shows (its job file, its raw
+    renders, its birth time where the system keeps one) and the file is written then, with the folder's date put back."""
+    marker = d / ".created"
+    try:
+        return float(marker.read_text().strip())
+    except (OSError, ValueError):
+        pass
+    try:
+        st = d.stat()
+    except OSError:
+        return 0.0
+    found = [st.st_mtime]
+    birth = getattr(st, "st_birthtime", 0)
+    if birth:
+        found.append(birth)
+    for pat in ("job.txt", "*/*/job.txt", "raw/*.png"):
+        for f in d.glob(pat):
+            with contextlib.suppress(OSError):
+                found.append(f.stat().st_mtime)
+    made = min(found)
+    try:
+        marker.write_text(f"{made:.3f}\n")
+        os.utime(d, (st.st_atime, st.st_mtime))  # (adding the file must not count as an edit)
+    except OSError:
+        pass
+    return made
 
 
 def _scan_result(d: Path, mtime: float) -> list[dict]:
@@ -991,6 +1026,7 @@ def _scan_result(d: Path, mtime: float) -> list[dict]:
                 "tried": len(sets),
                 "classes": classes,
                 "mtime": max([mtime] + [s.stat().st_mtime for s in sets]),
+                "created": result_created(d),
                 "cover": cover,
                 "empty": not made,
             }
@@ -1005,6 +1041,7 @@ def _scan_result(d: Path, mtime: float) -> list[dict]:
                 "title": d.name[7:],
                 "count": len(sheets),
                 "mtime": mtime,
+                "created": result_created(d),
                 "cover": sheets[0] if sheets and made else "",
                 "empty": not made,
             }
@@ -1022,6 +1059,7 @@ def _scan_result(d: Path, mtime: float) -> list[dict]:
                 "kind": kind,
                 "count": len(vs),
                 "mtime": mtime,
+                "created": result_created(d),
                 "cover": str(sorted(vs)[0]) if vs else "",
                 "done": (d / ".done").exists(),
                 "empty": not vs,
@@ -1061,7 +1099,7 @@ def scan_results() -> list[dict]:
                 )
                 if planned:
                     i["planned"] = planned
-    items.sort(key=lambda i: -i["mtime"])
+    items.sort(key=lambda i: -i["created"])
     return items
 
 
@@ -1150,15 +1188,28 @@ def train_info(cat: str, model: str = "sd15") -> dict:
         "data_dir": str(data),
     }
     rows = []
-    img_dir = next(iter(sorted((data / "img").glob(f"*_{c['trigger']}"))), None) if (data / "img").is_dir() else None
-    if img_dir:
-        for f in sorted(img_dir.glob("*.png")):
+    # One folder per number of times its images are seen in an epoch (<times>_<trigger>): a balanced set has several.
+    img_dirs = sorted((data / "img").glob(f"*_{c['trigger']}")) if (data / "img").is_dir() else []
+    steps = 0
+    for d in img_dirs:
+        times = int(d.name.split("_")[0]) if d.name.split("_")[0].isdigit() else 1
+        for f in d.glob("*.png"):
             txt = f.with_suffix(".txt")
-            rows.append({"id": f.stem, "image": str(f), "caption": txt.read_text().strip() if txt.exists() else ""})
+            rows.append(
+                {
+                    "id": f.stem,
+                    "image": str(f),
+                    "caption": txt.read_text().strip() if txt.exists() else "",
+                    "repeats": times,
+                }
+            )
+            steps += times
+    rows.sort(key=lambda x: x["id"])
     info["dataset"] = {
         "exists": bool(rows),
         "count": len(rows),
-        "repeats": int(img_dir.name.split("_")[0]) if img_dir else None,
+        "repeats": round(steps / len(rows), 2) if rows else None,
+        "steps": steps,
         "sheet": str(data / "sheet.png") if (data / "sheet.png").exists() else "",
         "rows": rows,
         "mtime": (data / "sheet.png").stat().st_mtime if (data / "sheet.png").exists() else None,
@@ -1551,6 +1602,32 @@ def github_slug(url: str) -> str | None:
     return m.group(1) if m else None
 
 
+def _iso_time(text: object) -> float:
+    """A GitHub timestamp (2026-12-05T10:00:00Z) as a Unix time; 0 when it is not one."""
+    try:
+        return dt.datetime.fromisoformat(str(text).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def changelog_date(folder: Path, version: str) -> float:
+    """The date of a version in a CHANGELOG.md (`## [0.3.4] - 2026-11-10`, noon UTC), or 0."""
+    try:
+        text = (folder / "CHANGELOG.md").read_text(errors="replace")
+    except OSError:
+        return 0.0
+    m = re.search(rf"^## \[{re.escape(version)}\] - (\d{{4}}-\d\d-\d\d)", text, re.M)
+    return _iso_time(m.group(1) + "T12:00:00+00:00") if m else 0.0
+
+
+def commit_time(repo: Path, rev: str) -> float:
+    """When a commit (or the commit a tag names) was made; 0 when git cannot say."""
+    try:
+        return float(_git(repo, "log", "-1", "--format=%ct", rev + "^{commit}"))
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return 0.0
+
+
 def release_links(remote: str, tag: str | None, want_notes: bool) -> dict:
     """The GitHub page of a repository, and (when a newer release exists) the page and notes of that release.
     Only github.com is asked, with a short timeout; any failure leaves the link and no notes."""
@@ -1564,17 +1641,19 @@ def release_links(remote: str, tag: str | None, want_notes: bool) -> dict:
     if want_notes:
         key = (slug, tag)
         if key not in _notes_cache:
-            notes = ""
+            notes, published = "", 0.0
             try:
                 req = urllib.request.Request(
                     f"https://api.github.com/repos/{slug}/releases/tags/{tag}",
                     headers={"Accept": "application/vnd.github+json", "User-Agent": "sprite-studio"},
                 )
                 with urllib.request.urlopen(req, timeout=8) as r:  # noqa: S310  (a fixed https host)
-                    notes = str(json.loads(r.read(200000)).get("body") or "")[:6000]
+                    release = json.loads(r.read(200000))
+                notes = str(release.get("body") or "")[:12000]
+                published = _iso_time(release.get("published_at"))
             except (OSError, ValueError):
                 pass
-            _notes_cache[key] = {"notes": notes}
+            _notes_cache[key] = {"notes": notes, "published": published}
         out.update(_notes_cache[key])
     return out
 
@@ -1596,13 +1675,19 @@ def check_repo_update(name: str, repo: Path) -> dict:
             ).returncode
             == 0
         )
+        links = release_links(_git(repo, "remote", "get-url", "origin"), tag, not at_or_past)
+        current_date = commit_time(repo, "HEAD")
         info.update(
             ok=True,
             current=_git(repo, "describe", "--tags", "--always"),
             latest=tag,
             behind=0 if at_or_past else 1,
             dirty=bool(_git(repo, "status", "--porcelain", "--untracked-files=no")),  # tracked files edited here
-            **release_links(_git(repo, "remote", "get-url", "origin"), tag, not at_or_past),
+            current_date=current_date,  # (the installed commit's date; when it is the release itself, the release's)
+            latest_date=commit_time(repo, tag)
+            or links.get("published", 0.0)
+            or (0.0 if not at_or_past else current_date),
+            **links,
         )
     except (OSError, ValueError, subprocess.TimeoutExpired, pxupdate.UpdateError) as e:
         info.update(ok=False, error=str(e)[:300])
@@ -1644,17 +1729,66 @@ def check_studio_update() -> dict:
         if not tag:
             raise OSError("no released version (a vX.Y.Z tag) found upstream")
         behind = pxupdate.version_key(tag) > pxupdate.version_key(VERSION)
+        links = release_links(repo, tag, behind)
+        current_date = changelog_date(pxupdate.app_dir(), VERSION)
         info.update(
             ok=True,
             current="v" + VERSION,
             latest=tag,
             behind=1 if behind else 0,
             dirty=False,
-            **release_links(repo, tag, behind),
+            current_date=current_date,
+            latest_date=links.get("published", 0.0) if behind else current_date,
+            **links,
         )
     except (OSError, ValueError, subprocess.TimeoutExpired, pxupdate.UpdateError) as e:
         info.update(ok=False, error=str(e)[:300])
     return info
+
+
+UPDATE_TARGETS = {"Sprite Studio": "studio", "ComfyUI": "comfyui", "kohya sd-scripts": "sd-scripts"}
+COMFY_JOB_KINDS = {"generate", "batch", "matrix", "previews"}  # (render through ComfyUI)
+KOHYA_JOB_KINDS = {"train", "setup", "dataset"}  # (use the sd-scripts checkout)
+
+
+def comfy_queue_busy() -> int:
+    """Renders running or waiting in ComfyUI's own queue, those started outside this app too (0 when it does not answer)."""
+    try:
+        with urllib.request.urlopen(settings()["comfy_url"] + "/queue", timeout=2) as r:
+            q = json.loads(r.read(1000000))
+        return len(q.get("queue_running") or []) + len(q.get("queue_pending") or [])
+    except (OSError, ValueError, urllib.error.URLError, AttributeError):
+        return 0
+
+
+def update_blockers(target: str, active: list[dict], comfy_busy: int = 0) -> list[str]:
+    """Why an update must wait (empty: it can go ahead). `active` are the running and queued jobs. A new version must
+    not replace code or packages under work that is using them: ComfyUI waits for every render (the app's own and
+    anything in ComfyUI's queue) and for the GPU, kohya sd-scripts for training and the GPU, Sprite Studio (which
+    restarts) for every job."""
+    out: list[str] = []
+    running = [j for j in active if j.get("kind") == "update"]
+    if running:
+        out.append(f"another update is running ({running[0].get('title', 'update')})")
+    others = [j for j in active if j.get("kind") != "update"]
+    if target in ("studio", "studio-rollback"):
+        if others:
+            out.append(f"Sprite Studio restarts after its update: {len(others)} job(s) running or waiting")
+        return out
+    gpu = [j for j in others if j.get("lane") == "gpu"]
+    if gpu:
+        out.append(f"a job is using the GPU ({gpu[0].get('title', 'a job')})")
+    if target == "comfyui":
+        uses = [j for j in others if j.get("kind") in COMFY_JOB_KINDS and j not in gpu]
+        if uses:
+            out.append(f"a job renders through ComfyUI ({uses[0].get('title', 'a job')})")
+        if comfy_busy:
+            out.append(f"ComfyUI is busy: {comfy_busy} render(s) running or waiting in its own queue")
+    elif target == "sd-scripts":
+        uses = [j for j in others if j.get("kind") in KOHYA_JOB_KINDS and j not in gpu]
+        if uses:
+            out.append(f"a training job is running ({uses[0].get('title', 'a job')})")
+    return out
 
 
 def restart_self(delay: float = 3.0) -> None:
@@ -1725,28 +1859,30 @@ def api_updates(force: int = 0):
             ]
             c["at"] = time.time()
         items = [{**i, **studio_state()} if i.get("studio") else i for i in c["data"]]  # (pending / last stay fresh)
-        return {"checked": c["at"], "items": items}
+    with _lock:
+        active = [j for j in JOBS.jobs.values() if j["status"] in ("running", "queued")]
+    comfy_busy = comfy_queue_busy()  # (the locks are looked at every time: they come and go)
+    items = [{**i, "blocked": update_blockers(UPDATE_TARGETS.get(i["name"], ""), active, comfy_busy)} for i in items]
+    return {"checked": c["at"], "items": items}
 
 
 @app.post("/api/updates/apply")
 async def api_updates_apply(request: Request):
     """Updates ComfyUI, kohya sd-scripts or Sprite Studio to their latest released version (scripts/pxupdate.py), as a
-    job; a failed check puts the previous version back. Refused while a job uses the GPU, because the code and
-    packages would change under it; Sprite Studio itself waits for every job to end and then restarts. Target
+    job; a failed check puts the previous version back. Refused (409) while something is using what it changes
+    (update_blockers: the GPU, ComfyUI's own queue, training; Sprite Studio itself, which restarts, waits for every
+    job to end). While an update runs, JOBS.submit refuses new jobs. Target
     "studio-rollback" puts the safety copy of the previous Sprite Studio version back."""
     b = await request.json()
     target = b.get("target")
     if target not in ("comfyui", "sd-scripts", "studio", "studio-rollback"):
         raise HTTPException(400, "choose comfyui, sd-scripts or studio")
-    own = target in ("studio", "studio-rollback")
+    comfy_busy = comfy_queue_busy() if target == "comfyui" else 0
     with _lock:
         active = [j for j in JOBS.jobs.values() if j["status"] in ("running", "queued")]
-        if own and active:
-            raise HTTPException(409, "Sprite Studio restarts after its update: wait until no job is running")
-        if any(j["lane"] == "gpu" for j in active):
-            raise HTTPException(409, "a job is using the GPU: update when the queue is empty")
-        if any(j["kind"] == "update" for j in active):
-            raise HTTPException(409, "an update is running already")
+        blockers = update_blockers(target, active, comfy_busy)
+        if blockers:
+            raise HTTPException(409, "not now: " + "; ".join(blockers) + ". Update when nothing is running.")
     _updates_cache["at"] = 0.0  # (the next check looks again)
     title = {
         "comfyui": "Update ComfyUI",
@@ -2891,7 +3027,10 @@ def models_summary() -> list[dict]:
                     {k: g.get(k, "") for k in ("id", "label", "words", "enabled", "palette")} for g in m["groups"]
                 ],
                 "kinds": [
-                    {k: kk.get(k, 0) for k in ("id", "label", "words", "size", "denoise", "fill", "tile", "edge")}
+                    {
+                        k: kk.get(k, 0)
+                        for k in ("id", "label", "words", "size", "denoise", "fill", "tile", "edge", "passes")
+                    }
                     for kk in m["kinds"]
                 ],
                 "sprites": len(list(sd.glob("*.png"))) if sd.is_dir() else 0,
@@ -3017,6 +3156,9 @@ async def api_model_save(mid: str, request: Request):
         "project",
         "relight",
         "fill",
+        "balance",
+        "mirror",
+        "colours",
     ):
         if k in b:
             m[k] = b[k]
@@ -3371,6 +3513,16 @@ async def api_model_sprites(mid: str, request: Request):
             m["sprites"].pop(n, None)
     pm().save(m)
     return {"ok": True}
+
+
+@app.get("/api/models/{mid}/check")
+def api_model_check(mid: str, base: str = "sd15", epochs: int = 0):
+    """What stands between the model and good sprites (pxmodel.check): findings, the worst first. Reads only."""
+    m = model_cfg(mid, write=False)
+    if base not in BASES:
+        raise HTTPException(400, "base is sd15 or sdxl")
+    found = pm().check(m, base, max(0, min(200, epochs)))
+    return {"findings": found, "problems": sum(1 for f in found if f["level"] == "problem")}
 
 
 @app.post("/api/models/{mid}/duplicates")

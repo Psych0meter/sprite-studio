@@ -24,8 +24,13 @@
 #                    mask (same size as the final sprite) are redrawn
 #   --denoise D      how far from --init (default: the kind's, else 0.7)
 #   --size PX        final size (default: the kind's, else the model's)
-#   --mirror M       auto (mirrored when the original is symmetric), none,
-#                    left or right                                    [auto]
+#   --mirror M       auto (a remaster: mirrored when the original is symmetric;
+#                    a new design: the model's Symmetry setting, by default
+#                    mirrored when the model's sprites are), none, left or
+#                    right (the half that is kept)                    [auto]
+#   --passes N       2: a second render pass at twice the size, so the pixels
+#                    of a big sprite are large enough to be drawn cleanly
+#                    (default: the kind's)
 #   --keep-green     keep the sprite's own greens (automatic when it has some)
 #   --no-tidy        no lone-pixel clean-up and no dark outline
 #   --outline-style S  dark (the darkest colour, default) or selective (a darker
@@ -61,7 +66,7 @@ export PX_INPUT PX_GAME PX_OUTPUT PX_LORA_HOME
 PX_TOOL="$HERE/pxtool.py"
 
 model="" group="" kind="" extra="" colours="" refs_kind="" init="" sketch="" mask="" denoise=""
-size="" mirror="auto" count=4 seed="" name="" out="" post_opts=() palette="" fill="" keep_edge=""
+size="" mirror="auto" passes="" count=4 seed="" name="" out="" post_opts=() palette="" fill="" keep_edge=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--model) model="$2"; shift 2 ;;
@@ -76,6 +81,7 @@ while [ $# -gt 0 ]; do
 	--denoise) denoise="$2"; shift 2 ;;
 	--size) size="$2"; shift 2 ;;
 	--mirror) mirror="$2"; shift 2 ;;
+	--passes) passes="$2"; shift 2 ;;
 	--keep-green) post_opts+=(--keep-green); shift ;;
 	--no-tidy) post_opts+=(--no-tidy); shift ;;
 	--outline-style) post_opts+=(--outline-style "$2"); shift 2 ;;
@@ -86,7 +92,7 @@ while [ $# -gt 0 ]; do
 	--seed) seed="$2"; shift 2 ;;
 	--name) name="$2"; shift 2 ;;
 	--out) out="$2"; shift 2 ;;
-	-h | --help) sed -n '2,49p' "$0"; exit 0 ;;
+	-h | --help) sed -n '2,56p' "$0"; exit 0 ;;
 	*) echo "unknown option: $1" >&2; exit 2 ;;
 	esac
 done
@@ -117,6 +123,11 @@ size="${size:-$(field size)}"
 nrefs="$(field refs | grep -c . || true)"
 neg="$(field negative)"
 pal_file="$(field palette)"
+# A new design has no original to tell whether it is symmetric: the model says.
+[ -z "$start" ] && [ "$mirror" = auto ] && mirror="$(field mirror)"
+post_opts+=(--max-colours "$(field colours)")
+passes="${passes:-$(field passes)}"
+[ "$passes" = 2 ] && [ "$(field tile)" != 1 ] && export PX_HIRES=2
 # Fill: given, or the kind's for what has no original to keep the size of.
 if [ -z "$fill" ] && { [ -z "$start" ] || [ -n "$sketch" ]; }; then fill="$(field fill)"; fi
 [ -n "$fill" ] && [ "$fill" != 0 ] && post_opts+=(--fill "$fill")
@@ -163,7 +174,7 @@ fi
 [ -n "$seed" ] && args+=(--seed "$seed")
 
 {
-	echo "name=$name model=$model group=$group kind=${kind:-none} lora=$PX_LORA lora_id=${PX_LORA_ID:-none} res=$PX_RES mask=${mask:-none} init=${start:-none} denoise=${denoise:-n/a} size=$size refs=$nrefs palette=${pal_file:-none} fill=${fill:-0} tile=$tile edge=${keep_edge:-0}"
+	echo "name=$name model=$model group=$group kind=${kind:-none} lora=$PX_LORA lora_id=${PX_LORA_ID:-none} res=$PX_RES mask=${mask:-none} init=${start:-none} denoise=${denoise:-n/a} size=$size refs=$nrefs palette=${pal_file:-none} fill=${fill:-0} tile=$tile edge=${keep_edge:-0} passes=${passes:-1} mirror=$mirror"
 	echo "prompt: $prompt"
 	echo "negative: $neg"
 	echo "extra: $extra"

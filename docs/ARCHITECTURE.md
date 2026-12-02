@@ -25,6 +25,7 @@ and the main algorithms. For contributors; users want [GUIDE.md](GUIDE.md).
 ```
 webapp/static/   index.html, app.css, app.js       single-page app (hash routing)
                  palette.js                        palette arithmetic (mirrors pxtool.py)
+                 markdown.js                       release notes (Markdown) read into a tree
 webapp/app.py    FastAPI: REST API, job queue, file serving, settings
 scripts/
   pxmodel.py     models: normalise/load/save, sprite classification, captions,
@@ -49,7 +50,7 @@ scripts/
 |---|---|
 | `$PX_LORA_HOME/<model>/model.json` | a model (format below) |
 | `$PX_LORA_HOME/<model>/sprites/` | its sprites; `.trash/` holds removed ones |
-| `$PX_LORA_HOME/<model>/dataset[_xl]/` | training set: `img/<repeats>_<trigger>/` images and captions, `sheet.png`, `captions.csv` |
+| `$PX_LORA_HOME/<model>/dataset[_xl]/` | training set: `img/<times>_<trigger>/` images and captions (one folder per number of times its images are seen in an epoch: several when the set is balanced), `sheet.png`, `captions.csv` |
 | `$PX_LORA_HOME/<model>/output[_xl]/` | training runs: `<trigger>-0000NN.safetensors`, `sample/`, `logs/`, `sample_prompts.txt` |
 | `$PX_LORA_HOME/.palettes/<id>.json` | palettes |
 | `$PX_LORA_HOME/.templates/*.json` | extra template sets |
@@ -59,6 +60,7 @@ scripts/
 | `$PX_OUTPUT/batch-<tag>/<kind>/<sprite>/` | one sprite of a batch (same layout); `sheet_<kind>.png`, `batch.log` |
 | `$PX_OUTPUT/matrix-<tag>/` | a LoRA comparison |
 | `$PX_OUTPUT/.bin/` | deleted results (each with `.origin`) |
+| `$PX_OUTPUT/<result>/.created` | when the result was made (a Unix time; `result_created` writes it the first time the folder is listed, from its job file, raw renders or birth time, and puts the folder's own date back). `GET /api/results` rows and `/api/results/detail` carry `created` next to `mtime` (the folder's last change); the list is ordered by `created` |
 | `$PX_OUTPUT/uploads/<id>/`, `picked/<id>/`, `recoloured/<id>/` (`<id>` is the user's id, `U-...`) | what a user sends for a generation, exports as picks, or recolours from a source they only read |
 | `$SG_WEB_STATE/` | `users.json`, `sessions.json`, `acl.json`, `setup_code`, `auth.log` (accounts, below; mode 0600), `settings.json`, `jobs.json` (each job has its `owner`, a user id), `logs/`, `picks.json` (`{"users": {name: {path: {as, time}}}}`; a flat file from before accounts is read as the administrator's), `projects.json` (`{"entries": [[owner, name]]}`; the old `{"names": [...]}` is migrated), `installed.json` (which checkpoint each installed LoRA is; follows a rename, dropped on delete), `lora_dates.json` (`{LoRA id: creation time}`, noted by `lora_created` when a file is first seen, so renames keep it), `ids.json` (`{kind: {name: uuid}}` for `model`, `palette`, `result`, `project`, `lora`: the stable id of every resource, made the first time it is needed and moved by a rename; `lora_ids.json` of the 0.3.3 development builds is folded into it), `projects.json` (projects with no model yet) |
 
@@ -82,17 +84,29 @@ mask init denoise size refs palette fill tile edge`), then `prompt:`, `negative:
 
 1. `pxmodel.py prompt` builds the prompt (trigger, group and kind words and
    keywords, extra words, colour words from reference sprites or the
-   palette), the negative prompt, size, denoise, palette and fill.
+   palette), the negative prompt, size, denoise, palette and fill, and what
+   follows the model's own sprites: `mirror` for a new design (`new_mirror`:
+   the model's setting, or left when 8 in 10 of the group's sprites are
+   symmetric), `colours` (the model's, or what 9 in 10 of the reference
+   sprites stay within) and the kind's `passes`.
 2. With a starting sprite, `pxtool.py init` scales it by the whole factor
    `k = canvas // size` onto flat green at the canvas size and writes the
    grid (`init.png.json`); a touch-up also writes the mask.
 3. `pxcomfy.py` checks the LoRA and base model exist in ComfyUI, uploads the
-   images and runs the workflow (txt2img, img2img, or masked img2img).
+   images and runs the workflow (txt2img, img2img, or masked img2img). A
+   kind with `passes: 2` adds the second pass (`--hires 2`: the decoded image
+   scaled up twice with hard edges, then repainted at denoise 0.35), so the
+   render is twice the canvas and each sprite pixel twice as big; the
+   clean-up scales the init's grid to the render it gets (`_scale_grid`).
 4. `pxtool.py post` per render: background removed by flood fill from the
    border (key colour and its shades), loose specks dropped, holes filled,
    palette of at most `--max-colours` (2 to 256, 64 by default) colours from the render, one sprite pixel per
-   `k x k` block (majority vote, grid phase searched), or a fit to the
-   requested *fill*; lone pixels tidied, dark outline, mirror; then the
+   `k x k` block (majority vote; `_grid_phase` moves the grid by up to half a
+   block to where the blocks are the most uniform), or a fit to the
+   requested *fill*; lone pixels that are a near shade of their surroundings
+   tidied (`SPECK`; a pixel that stands out is a drawn detail and stays), dark
+   outline, mirror (a remaster about the middle of its canvas, a new design
+   about its own best axis and then centred: `mirror_about_axis`); then the
    palette (relight, tune, match, snap) and the touch-up merge. The
    clean-up's settings (`--max-colours`, `--edge`, `--min-part`, `--key-tol`,
    `--no-outline`, `--outline-style dark|selective`, `--no-tidy`, `--mirror`, `--palette`, `--fill`) are
@@ -119,8 +133,17 @@ it).
 
 `train_lora.sh dataset` calls `pxmodel.py dataset`: every trained sprite
 framed on green at the kind's pixel grid (relit when the model asks and the
-sprite reads as lit from below), its caption next to it, `repeats` from the
-model or about 300 steps per epoch. `train` runs sd-scripts'
+sprite reads as lit from below), its caption next to it. How often an image
+is seen per epoch (`sprite_repeats`) comes from the model's `repeats`, or
+about 300 steps per epoch, spread by `sprite_weights` when the model's
+`balance` is on: a design drawn n times (`similar_groups`: sprites of one
+group and kind whose shape-and-shade signatures are within `SIMILAR` of a
+set's first sprite) weighs n^-0.5 per drawing, and the sprites of a kind
+with less weight than the biggest weigh up to 3 times more. sd-scripts reads
+the count from the image's folder name, so a balanced set has several
+`<times>_<trigger>` folders. `pxmodel.py check` reports on the same numbers
+(pixel scale per kind, steps, designs, words, sprites) without changing
+anything. `train` runs sd-scripts'
 `train_network.py` (SD 1.5) or `sdxl_train_network.py` (SDXL) with the
 precision picked from the card and the memory savers; preview prompts come
 from `pxmodel.py previews`.
@@ -214,11 +237,26 @@ The stored `previews` list is unchanged (`"prompt --n words to avoid"`).
   `<lora_home>/sd-scripts` (a `git fetch --tags`; a checkout is behind when the
   release tag is not an ancestor of `HEAD`, so a checkout past the release is
   left alone). It never pulls or installs. The answer is cached for 15 minutes
-  (`?force=1` looks again) and one check runs at a time.
+  (`?force=1` looks again) and one check runs at a time. Each item carries
+  `current_date` and `latest_date` (Unix times): for a checkout, the commit
+  dates of `HEAD` and of the release tag; for Sprite Studio, the installed
+  version's date in `CHANGELOG.md` (`## [X.Y.Z] - date`, `changelog_date`) and
+  the release's `published_at` from GitHub (also what supplies `notes`, the
+  release body, kept to 12 000 characters); 0 when unknown.
   `POST /api/updates/apply` (`{"target": "comfyui"|"sd-scripts"|"studio"|
   "studio-rollback"}`, administrators only) submits a CPU-lane `update` job
-  running `scripts/pxupdate.py <target>`; 409 while a GPU job or another
-  update runs (for `studio`, while any job runs).
+  running `scripts/pxupdate.py <target>`. What an update waits for is
+  `update_blockers(target, active_jobs, comfy_busy)`, one list of reasons used
+  by both the page and this route (409 with the reasons): any GPU-lane job or
+  another update (all targets); for `comfyui` also a job that renders through
+  ComfyUI (`generate`, `batch`, `matrix`, `previews`) and anything in ComfyUI's
+  own queue (`GET <comfy_url>/queue`, so renders started outside this app
+  count); for `sd-scripts` a `train`, `setup` or `dataset` job; for `studio`
+  and `studio-rollback` any job at all (it restarts). `GET /api/updates` adds
+  the list as `blocked` to every item on each call (the version check itself
+  stays cached), and the page asks again every 10 s. In the other direction,
+  `JOBS.submit` refuses (409) any new job while an `update` job is queued or
+  running, so nothing starts under an update.
   - **ComfyUI, sd-scripts** (`git_target`): refuses modified tracked files,
     saves `pip freeze` to `<state>/update/<target>-freeze.txt`, checks out the
     release tag (detached), installs `requirements.txt`, then checks the result
@@ -305,7 +343,7 @@ The stored `previews` list is unchanged (`"prompt --n words to avoid"`).
   and `SG_MAX_CPU_JOBS_PER_USER` (4) CPU jobs running, so one person cannot
   fill the queue for the others. The
   logs of jobs that fell off the 300 kept are deleted after a day.
-- **Front end**: `app.js`, `accounts.js` (the account menu, Users page, Share dialog) and `palette.js`, a small `h()` element helper, one route
+- **Front end**: `app.js`, `accounts.js` (the account menu, Users page, Share dialog), `palette.js` and `markdown.js` (the part of Markdown that release notes use, read into a tree that `app.js` builds with `h()`: nothing is inserted as HTML, only http(s) links are kept; run by `tests/test_markdown_js.py` in Node), a small `h()` element helper, one route
   function per page, in-app dialogs (`askText`, `askConfirm`); no global
   build or framework.
 - **Live views**: every view that keeps itself up to date (the status bar,

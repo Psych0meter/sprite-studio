@@ -157,9 +157,44 @@ faithfully, takes a training run of its own, and can copy its sprites more.
 Start with one model and distinct group words; split the groups it still
 mixes up.
 
+### 3.5 Check
+
+The **Check** tab of a model reads it and its sprites and lists what would
+hold back what it makes, the worst first, each with what to do. Nothing is
+changed. The Train page shows a line when the check finds a problem. It looks at:
+
+- **Pixel size**: how many render pixels one sprite pixel gets. The base
+  model draws details about 8 pixels wide. A 64 px kind at 512 px gets 8: fine.
+  A 128 px kind gets 4: soft and speckled. A 192 or 256 px kind gets 2: its
+  pixels are learned and drawn as noise. Turn on the kind's *Second pass*
+  (5.1), train with SDXL (twice the pixels), or use a smaller kind.
+- **Training length**: steps per epoch and in total. A style is usually
+  learned in 1500 to 4000 steps; far past that, the LoRA copies its sprites,
+  their noise included. *Repeats* set by hand on a model with hundreds of
+  sprites is the usual cause: 0 (automatic) is the safe value.
+- **Variants**: how many different designs the sprites really are. Ten
+  redraws of one ship are one design; see *Balance* in 4.1.
+- **Words**: a group with no keywords and no words per sprite gives every
+  sprite of a kind the same caption, so words you add when generating were
+  never learned; an *own words from* pattern with no bracketed part.
+- **The sprites**: soft (half-transparent) edges, more than 64 colours,
+  sprites bigger than their kind, sprites in no group; preview prompts
+  without the trigger word.
+
+The same from the command line: `pxmodel.py check <model> [--base sdxl]`.
+
 ## 4. Training
 
 ### 4.1 A good training set
+
+- **Different designs, not variants**: sprites generated from one another
+  (the same ship redrawn ten times) teach that ship ten times. With
+  **Balance the training set** on (a model's Settings; on by default) the
+  variants of one design are seen less often (ten variants count like about
+  three sprites), and a kind with few designs is seen more often next to a
+  kind with many, up to three times. The training set's `captions.csv` lists
+  how often each image is seen. Sprites that a LoRA made are a weaker lesson
+  than drawn ones: they carry its noise back into the next training.
 
 - **One consistent style**: the LoRA learns what the images share.
 - **Enough images**: about 20 per group or more; a group of 5 is too few.
@@ -227,8 +262,9 @@ made, use a palette's *Light from the top* slider (section 7).
 
 1. **Base model**: SD 1.5 or SDXL (downloaded on first use, about 7 GB).
 2. **Training set**: built from the model; check the sheet and the captions
-   (each caption can be edited). *Repeats* 0 means about 300 steps per
-   epoch, whatever the number of sprites.
+   (each caption can be edited). *Repeats* 0 (the default) means about
+   300 steps per epoch, or one per sprite when there are more sprites than
+   that.
 3. **Train**: epochs (12 for SD 1.5, 8 for SDXL), rank (32; 16 for SDXL),
    learning rate (1e-4), precision (*Automatic*: bf16 on RTX 30 and newer,
    fp16 on RTX 20, full precision on older cards). The app stops ComfyUI
@@ -277,9 +313,26 @@ Model, group, kind, then where to start:
 - **My sketch**: a rough silhouette in flat colours on green; the LoRA
   details it. The best way to control the shape of something new.
 
-*More settings*: the LoRA and its strength, colours from another kind,
+The **LoRA** list sits under the model's buttons, as in Batch: the default is the
+epoch chosen with *Use* on the Train page, and any other installed LoRA (another epoch,
+another model's) can be picked for this generation only, without installing it as
+the model's. *More settings*: the LoRA's strength, colours from another kind,
 symmetry (mirror one half), green parts (keep a sprite's own greens), the
 fill, the palette, the results' name.
+
+What is generated follows the model's own sprites in three ways (a model's
+Settings):
+
+- **Symmetry of new designs**: a sprite made from a description or a sketch
+  is mirrored about its own middle when 8 in 10 of the group's sprites are
+  symmetric (*Automatic*), always, or never. A remaster follows its original.
+- **Colours kept**: 0 keeps as many colours as the model's sprites use (the
+  extra shades a render adds read as noise); or a number, 2 to 256.
+- **Second pass** (a kind's checkbox, in Groups and kinds): the kind is
+  rendered a second time at twice the size (a light repaint of the first
+  render), so a 128 px sprite gets 8 render pixels per sprite pixel instead of
+  4. For kinds above 64 px with SD 1.5. It takes about four times longer per
+  image, and needs more GPU memory (1024 px with SD 1.5).
 
 The page shows which LoRA the model uses (and which epoch it is) and refuses
 to start when none is installed.
@@ -418,6 +471,12 @@ model as training sprites (the originals stay), to train a model on what
 another one made well. **View bin** lists what was deleted, with *Put back* and *Erase* for
 each.
 
+The list shows when each result was **created** and, if it changed since, when it was
+**last edited** (editing, cleaning up again, recolouring or deleting a sprite counts as an
+edit, and never moves the creation date). *Sort by* picks the order: *Created* (the
+default), *Last edited* or *Name*; the button next to it reverses it. The choice is
+remembered in your browser.
+
 ### 6.1 The gallery
 
 Results are working files: you delete them. The **Gallery** keeps what you
@@ -501,7 +560,7 @@ a batch. The preview is computed exactly as generation will do it.
 | Training precision | Automatic: bf16 on RTX 30 and newer, fp16 on RTX 20, full precision on older cards; SDXL always in half precision |
 | ComfyUI during training | stopped on cards under 15 GB (Settings: auto, always, never) |
 | Time estimates | measured from your own jobs that finished without error (failed, cancelled and partly failed ones are ignored) |
-| Updates | The **Updates** page (administrators) compares Sprite Studio, ComfyUI and kohya sd-scripts with their latest *released* version (a `vX.Y.Z` tag; unfinished work on the main branch is never installed). *Update now* installs the release and checks that it works; if the check fails the previous version is put back by itself. ComfyUI and sd-scripts wait for an idle GPU and refuse local changes. Sprite Studio waits until no job runs, then restarts (the page reconnects in a few seconds); if it does not start, it goes back to the previous version after a few attempts, and *Go back to the previous version* does it by hand. An installation that is a git checkout is updated with `git pull` instead |
+| Updates | The **Updates** page (administrators) compares Sprite Studio, ComfyUI and kohya sd-scripts with their latest *released* version (a `vX.Y.Z` tag; unfinished work on the main branch is never installed). *Update now* installs the release and checks that it works; if the check fails the previous version is put back by itself. An update is **locked** while it would change something under work in progress: the page says why ("Locked for now: a job is using the GPU…") and the button stays grey until it is free again (the page looks every 10 seconds, no reload). ComfyUI also waits for renders in its own queue, even ones started outside Sprite Studio; sd-scripts waits for training; Sprite Studio waits for every job. While an update runs, new jobs are refused. ComfyUI and sd-scripts refuse local changes. Sprite Studio waits until no job runs, then restarts (the page reconnects in a few seconds); if it does not start, it goes back to the previous version after a few attempts, and *Go back to the previous version* does it by hand. An installation that is a git checkout is updated with `git pull` instead. The installed and the latest release are shown with their dates (`Installed v0.3.4 (2026-11-10), latest release v0.4.0 (2026-12-02)`; no date when it cannot be found). The release notes of a newer version are shown formatted (headings, lists, bold, links) |
 
 ## 9. Accounts and sharing
 

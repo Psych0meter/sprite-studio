@@ -168,3 +168,26 @@ def test_only_generated_sprites_can_be_saved(client, env):
     d = make_result(env)
     assert client.post("/api/gallery", json={"path": str(d / "job.txt")}).status_code == 400
     assert client.post("/api/gallery", json={"path": "/etc/passwd"}).status_code in (400, 403, 404)
+
+
+def test_a_result_keeps_its_creation_date_when_its_sprites_change(client, env):
+    import os
+    import time
+
+    old = time.time() - 5 * 86400
+    a = make_result(env, "first")
+    b = make_result(env, "second")
+    for d, t in ((a, old), (b, old + 3600)):
+        os.utime(d / "job.txt", (t, t))
+        os.utime(d, (t, t))
+    rows = {r["title"]: r for r in client.get("/api/results").json()}
+    assert abs(rows["first"]["created"] - old) < 2 and abs(rows["second"]["created"] - (old + 3600)) < 2
+    assert abs(rows["first"]["mtime"] - old) < 2  # (noting the date must not count as an edit)
+    # editing the older one makes it the most recently changed, but not the most recently made
+    (a / "first_s12.png").unlink()
+    again = client.get("/api/results").json()
+    by = {r["title"]: r for r in again}
+    assert by["first"]["mtime"] > by["second"]["mtime"]
+    assert abs(by["first"]["created"] - old) < 2
+    assert [r["title"] for r in again] == ["second", "first"]  # newest made first
+    assert abs(client.get("/api/results/detail", params={"path": str(a)}).json()["created"] - old) < 2

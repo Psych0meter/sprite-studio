@@ -406,3 +406,18 @@ body:has(.is-loading, .page-loading) .busy { display: none; }
 .g-card .g-check { position: absolute; top: 6px; left: 6px; z-index: 1; background: color-mix(in srgb, var(--panel) 80%, transparent); border-radius: 4px; padding: 2px 4px; }
 .g-card .secs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dialog-box textarea { width: 100%; font: inherit; }
+
+/* Markdown text (release notes in Updates) */
+.md { font-size: 13.5px; line-height: 1.5; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p { margin: 6px 0; }
+.md .md-h { font-size: 14px; margin: 12px 0 4px; color: var(--text); }
+.md ul, .md ol { margin: 4px 0 6px; padding-left: 20px; }
+.md li { margin: 2px 0; }
+.md code { background: var(--panel-2); border-radius: 3px; padding: 0 4px; }
+.md pre { background: var(--panel-2); border-radius: 6px; padding: 8px 10px; overflow: auto; white-space: pre-wrap; }
+.md blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); }
+.md hr { border: 0; border-top: 1px solid var(--line-soft); margin: 10px 0; }
+.md a { color: var(--cyan); }
+.md-box { max-height: 320px; overflow: auto; margin: 6px 0 10px; padding: 4px 12px; background: var(--bg); border: 1px solid var(--line-soft); border-radius: 6px; }

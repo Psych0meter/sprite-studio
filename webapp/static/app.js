@@ -130,6 +130,24 @@ function ymd(t) {
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 }
 
+// Release notes and changelog text (Markdown) as elements: mdBlocks (markdown.js) reads it, the elements are built here,
+// so the text is never inserted as HTML.
+function mdInlineEls(list) {
+  return list.map((x) => x.t === "text" ? x.v : x.t === "b" ? h("strong", {}, mdInlineEls(x.c)) : x.t === "i" ? h("em", {}, mdInlineEls(x.c))
+    : x.t === "code" ? h("code", {}, x.v) : h("a", { href: x.href, target: "_blank", rel: "noopener noreferrer" }, mdInlineEls(x.c)));
+}
+function mdEls(blocks) {
+  return blocks.map((b) => {
+    if (b.t === "h") return h("h" + Math.min(6, b.n + 2), { class: "md-h" }, mdInlineEls(b.c));
+    if (b.t === "p") return h("p", {}, mdInlineEls(b.c));
+    if (b.t === "ul" || b.t === "ol") return h(b.t, {}, b.items.map((i) => h("li", {}, mdInlineEls(i.c), mdEls(i.sub))));
+    if (b.t === "code") return h("pre", { class: "mono" }, b.text);
+    if (b.t === "quote") return h("blockquote", {}, mdInlineEls(b.c));
+    return h("hr", {});
+  });
+}
+const markdown = (src) => h("div", { class: "md" }, mdEls(mdBlocks(src)));
+
 // "epoch 8, 2026-11-09": what tells one LoRA file from another in a list.
 function loraBrief(n) {
   const x = (S.catalog.loras || []).find((l) => l.name === n);
@@ -1138,6 +1156,9 @@ routes.generate = async (main, _parts, params) => {
         oninput: (e) => { f.colours = e.target.value; remember(); } }),
       h("div", { class: "hint" }, "Empty: read from the sprites. Or your own words: \"dark grey body, bright glowing green lights\".")));
 
+    form.append(h("div", { class: "field", style: { marginTop: "14px" } }, h("label", { for: "f-lora" }, "LoRA"),
+      h("select", { id: "f-lora", onchange: (e) => { f.lora = e.target.value; remember(); draw(); } }, loraOptions(m, f.lora)),
+      h("div", { class: "hint" }, "Default: the epoch chosen with Use on the Train page. Pick another installed LoRA (another epoch, another model's) to generate with it this time only.")));
     form.append(h("div", { class: "inline-fields", style: { marginTop: "14px" } },
       h("div", { class: "field" }, h("label", { for: "f-count" }, "Variants"), h("input", { id: "f-count", type: "number", min: 1, max: 32, value: f.count, oninput: (e) => { f.count = e.target.value; remember(); } })),
       h("div", { class: "field" }, h("label", { for: "f-size" }, "Size (px)"), h("input", { id: "f-size", type: "number", min: 8, max: 1024, step: 8, value: f.size, placeholder: (k && k.size) || m.size, oninput: (e) => { f.size = e.target.value; remember(); } })),
@@ -1145,8 +1166,6 @@ routes.generate = async (main, _parts, params) => {
 
     const adv = keepOpen("generate-more", h("details", { style: { marginTop: "16px" } }, h("summary", { class: "label", style: { cursor: "pointer" } }, "More settings")));
     adv.append(h("div", { class: "inline-fields", style: { marginTop: "12px" } },
-      h("div", { class: "field" }, h("label", { for: "f-lora" }, "LoRA"),
-        h("select", { id: "f-lora", onchange: (e) => { f.lora = e.target.value; remember(); draw(); } }, loraOptions(m, f.lora))),
       h("div", { class: "field" }, h("label", { for: "f-strength" }, "Strength"),
         h("input", { id: "f-strength", type: "number", min: 0, max: 1.6, step: 0.05, value: f.strength, oninput: (e) => { f.strength = e.target.value; remember(); } }))));
     adv.append(h("div", { class: "inline-fields", style: { marginTop: "14px" } },
@@ -1268,6 +1287,20 @@ routes.results = async (main, _parts, params) => {
   let current = params.get("path") || (items.find((i) => !i.empty) || items[0] || {}).path;
   let filter = "";
   let typeFilter = "all";
+  // The order of the list: when a result was made, when it was last changed (editing or deleting a sprite counts), or its name.
+  const SORTS = { created: "Created", mtime: "Last edited", name: "Name" };
+  let sortKey = "created", sortDesc = true;
+  try {
+    const saved = JSON.parse(localStorage.getItem("results.sort") || "{}");
+    if (SORTS[saved.key]) { sortKey = saved.key; sortDesc = saved.desc !== false; }
+  } catch { /* light per-viewer convenience only */ }
+  const sortItems = (list) => {
+    const by = sortKey === "name" ? (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" }) : (a, b) => (a[sortKey] || 0) - (b[sortKey] || 0);
+    // (name: A to Z first, the dates: newest first, until the arrow says otherwise)
+    const flip = sortKey === "name" ? (sortDesc ? 1 : -1) : (sortDesc ? -1 : 1);
+    return [...list].sort((a, b) => flip * by(a, b) || a.title.localeCompare(b.title));
+  };
+  const dates = (i) => [`created ${fmtTime(i.created || i.mtime)}`, i.mtime - (i.created || i.mtime) > 120 ? `, edited ${fmtTime(i.mtime)}` : ""];
 
   // Deleting moves the folders to the output folder's .bin: they can be put back until the bin is emptied.
   const removeResults = async (body, what) => {
@@ -1339,9 +1372,16 @@ routes.results = async (main, _parts, params) => {
       } }, "Empty bin") : null);
   };
 
+  const saveSort = () => { try { localStorage.setItem("results.sort", JSON.stringify({ key: sortKey, desc: sortDesc })); } catch { /* ignored */ } };
+  const dirLabel = () => (sortKey === "name" ? (sortDesc ? "A→Z" : "Z→A") : (sortDesc ? "Newest" : "Oldest"));
   const drawList = () => {
     listPanel.innerHTML = "";
     listPanel.append(binBar(), h("input", { type: "text", placeholder: "Filter by name", value: filter, oninput: (e) => { filter = e.target.value; drawItems(); } }),
+      h("div", { class: "row", style: { gap: "6px", margin: "8px 0 0" } },
+        h("span", { class: "small muted" }, "Sort by"),
+        h("select", { "aria-label": "Sort the results by", onchange: (e) => { sortKey = e.target.value; saveSort(); drawItems(); } },
+          Object.entries(SORTS).map(([k, label]) => h("option", { value: k, selected: k === sortKey }, label))),
+        h("button", { class: "btn sm ghost", type: "button", id: "results-sort-dir", onclick: () => { sortDesc = !sortDesc; saveSort(); drawItems(); } }, dirLabel())),
       h("div", { style: { margin: "10px 0" } }, seg([{ id: "all", label: "All" }, { id: "single", label: "Runs" }, { id: "batch", label: "Batches" }, { id: "matrix", label: "LoRA tests" }],
         typeFilter, (v) => { typeFilter = v; drawItems(); })));
     const box = h("div", { class: "list" });
@@ -1349,7 +1389,9 @@ routes.results = async (main, _parts, params) => {
     const drawItems = () => {
       const keep = box.scrollTop;
       box.innerHTML = "";
-      const shown = items.filter((i) => (typeFilter === "all" || i.type === typeFilter) && i.title.toLowerCase().includes(filter.toLowerCase()));
+      const dirBtn = document.getElementById("results-sort-dir");
+      if (dirBtn) { dirBtn.textContent = dirLabel(); dirBtn.title = "Click to reverse the order"; }
+      const shown = sortItems(items.filter((i) => (typeFilter === "all" || i.type === typeFilter) && i.title.toLowerCase().includes(filter.toLowerCase())));
       if (!shown.length) box.append(h("p", { class: "muted small" }, "Nothing here."));
       for (const i of shown) {
         box.append(h("div", { class: "list-item" + (i.path === current ? " on" : ""), tabindex: 0,
@@ -1360,7 +1402,8 @@ routes.results = async (main, _parts, params) => {
             h("div", { class: "s" }, i.type === "batch" ? h("span", { class: "tag amber" }, "batch") : i.type === "matrix" ? h("span", { class: "tag" }, "LoRA test") : null,
               i.empty ? [" ", h("span", { class: "tag bad", title: "Nothing was rendered: see the job's log on the Jobs page" }, "empty")] : null,
               i.busy ? [" ", h("span", { class: "tag" }, "running")] : null,
-              " ", i.type === "matrix" ? `${i.count} subjects` : i.type === "batch" ? `${i.count} of ${i.planned || i.tried} sprites` : `${i.count} variants`, ", ", ago(i.mtime)),
+              " ", i.type === "matrix" ? `${i.count} subjects` : i.type === "batch" ? `${i.count} of ${i.planned || i.tried} sprites` : `${i.count} variants`),
+            h("div", { class: "s muted", title: "Editing or deleting a sprite changes the last edited date, never the created one" }, dates(i)),
             ownerBadge(i) || i.access === "write" ? h("div", { class: "row", style: { gap: "6px", marginTop: "3px" } }, ownerBadge(i),
               i.access === "write" ? h("button", { class: "btn sm ghost", type: "button", style: { padding: "0 6px", minHeight: "20px" },
                 onclick: (e) => { e.stopPropagation(); shareDialog("result", i.path.split("/").pop(), i.title, async () => { items = await api("/results"); drawItems(); }); } }, "Share") : null) : null)));
@@ -1431,7 +1474,7 @@ routes.results = async (main, _parts, params) => {
     const drawBody = () => {
       if (d.type === "single") {
         body.append(h("div", { class: "panel" },
-          h("div", { class: "panel-head" }, h("div", {}, h("h2", {}, d.name), h("div", { class: "small muted" }, fmtTime(d.mtime))),
+          h("div", { class: "panel-head" }, h("div", {}, h("h2", {}, d.name), h("div", { class: "small muted" }, `Created ${fmtTime(d.created || d.mtime)}, last edited ${fmtTime(d.mtime)}`)),
             h("div", { class: "row" }, h("button", { class: "btn sm ghost", title: d.path, onclick: () => { navigator.clipboard && navigator.clipboard.writeText(d.path); toast("Folder path copied"); } }, "Copy folder path"),
               delBtn(d.path, `the result ${d.name}`))),
           d.prompt ? h("p", { class: "small muted" }, d.prompt) : null,
@@ -1469,7 +1512,7 @@ routes.results = async (main, _parts, params) => {
 
   // Live updates, every 30 s while the page is open: the list on the left picks up new and changing results, and a
   // result a job is still writing is patched in place (only the sprites that changed are redrawn, nothing else flickers).
-  const itemsSig = (list) => list.map((i) => [i.path, i.count, i.tried, i.busy, i.empty, i.cover].join()).join("|");
+  const itemsSig = (list) => list.map((i) => [i.path, i.count, i.tried, i.busy, i.empty, i.cover, i.mtime].join()).join("|");
   const patchView = async () => {
     const shown = current;
     let d2;
@@ -1711,7 +1754,7 @@ routes.train = async (main, parts) => {
     const ds = info.dataset;
     const s1 = h("div", { class: "panel" },
       h("div", { class: "panel-head" }, h("div", { class: "step-head" }, h("span", { class: "n" + (ds.exists ? " done" : "") }, "1"), h("h2", {}, "Training set")),
-        ds.exists ? h("span", { class: "muted small" }, `${ds.count} images × ${ds.repeats} repeats = ${ds.count * ds.repeats} steps per epoch, built ${ago(ds.mtime)}`) : null),
+        ds.exists ? h("span", { class: "muted small" }, `${ds.count} images, ${ds.steps} steps per epoch${Number.isInteger(ds.repeats) ? ` (each seen ${ds.repeats} time${ds.repeats === 1 ? "" : "s"})` : " (balanced: variants and crowded kinds are seen less)"}, built ${ago(ds.mtime)}`) : null),
       h("p", { class: "muted small" }, `The model's ${c.sprites} sprites that are in an enabled group, each scaled onto the green background with a caption made from its group, kind, name and colours. `,
         h("a", { href: "#/models/" + cat }, `Groups: ${c.groups.filter((g) => g.enabled).map((g) => g.label).join(", ") || "none"}.`), " Change them in Models, then build again."),
       h("div", { class: "row" },
@@ -1747,9 +1790,21 @@ routes.train = async (main, parts) => {
       }
     }
     box.append(s1);
+    // The model's check, once per model and base: problems are worth knowing before hours of training.
+    const ck = `${cat}/${opts.model}`;
+    if (!draw.checks) draw.checks = {};
+    const showCheck = (r) => {
+      if (!r || !r.problems || !s1.isConnected) return;
+      s1.append(h("div", { class: "note bad", style: { marginTop: "12px" } },
+        `The model's check found ${r.problems} problem${r.problems === 1 ? "" : "s"} that would hold back this training: `,
+        r.findings.filter((f) => f.level === "problem").map((f) => f.topic).join(", "), ". ",
+        h("a", { href: `#/models/${cat}/check` }, "See the check")));
+    };
+    if (draw.checks[ck]) showCheck(draw.checks[ck]);
+    else api(`/models/${cat}/check?base=${opts.model}`).then((r) => { draw.checks[ck] = r; showCheck(r); }).catch(() => {});
 
     // 2. training
-    const stepsOf = () => (ds.exists ? ds.count * (Number(opts.repeats) || ds.repeats || 1) * (Number(opts.epochs) || (xl ? 8 : 12)) : 0);
+    const stepsOf = () => (ds.exists ? (Number(opts.repeats) ? ds.count * Number(opts.repeats) : ds.steps || ds.count) * (Number(opts.epochs) || (xl ? 8 : 12)) : 0);
     const estimate = h("span", { class: "muted small" }, trainEstimate(xl, stepsOf()));
     refreshEstimate = () => { estimate.textContent = trainEstimate(xl, stepsOf()); };
     const s2 = h("div", { class: "panel" },
@@ -2514,7 +2569,7 @@ async function modelEditor(main, mid, tab) {
   let d = await api("/models/" + mid);
   let m = JSON.parse(JSON.stringify(d.model));
   let dirty = false;
-  const tabs = [["sprites", "Sprites"], ["groups", "Groups and kinds"], ["previews", "Preview prompts"], ["settings", "Settings"]];
+  const tabs = [["sprites", "Sprites"], ["groups", "Groups and kinds"], ["previews", "Preview prompts"], ["settings", "Settings"], ["check", "Check"]];
   const headEl = h("div", {});
   const body = h("div", {});
   main.append(headEl, body);
@@ -2685,7 +2740,7 @@ async function modelEditor(main, mid, tab) {
           g.palette && !(S.palettes || []).some((p) => p.id === g.palette) ? h("option", { value: g.palette, selected: true }, g.palette + " (missing)") : null)),
         h("td", { class: "muted small" }, String(counts[g.id] || 0)),
         h("td", {}, iconBtn("x", "Remove this group", () => { m.groups.splice(i, 1); dirty = true; drawGroups(); }))))));
-    const kt = h("table", {}, h("thead", {}, h("tr", {}, ["Id", "Label", "Words in every caption", "Keywords", "Words to avoid", "Final size (px)", "Fill (%)", "Tile", "Keep edge (px)", "File name pattern", "Remaster distance", ""].map((t) => h("th", {}, t)))),
+    const kt = h("table", {}, h("thead", {}, h("tr", {}, ["Id", "Label", "Words in every caption", "Keywords", "Words to avoid", "Final size (px)", "Fill (%)", "Tile", "Keep edge (px)", "File name pattern", "Remaster distance", "Second pass", ""].map((t) => h("th", {}, t)))),
       h("tbody", {}, m.kinds.map((k, i) => h("tr", {},
         h("td", {}, cell(k, "id", { mono: true, w: "110px" })), h("td", {}, cell(k, "label", { w: "120px" })),
         h("td", {}, cell(k, "words", { w: "170px", ph: "small fighter" })), h("td", {}, cell(k, "keywords", { w: "170px", ph: "optional" })),
@@ -2694,6 +2749,7 @@ async function modelEditor(main, mid, tab) {
         h("td", {}, h("input", { type: "checkbox", checked: !!k.tile, title: "Opaque tiles (floors, walls) in full colour: no background removal, no colour limit, no outline", onchange: (e) => { k.tile = e.target.checked; dirty = true; } })),
         h("td", { title: "Tiles: a remaster keeps the original's outer pixels, so tiles that join still join (0: none, up to 64)" }, cell(k, "edge", { type: "number", w: "70px", ph: "0" })),
         h("td", {}, cell(k, "pattern", { mono: true, w: "150px", ph: "^small_" })), h("td", {}, cell(k, "denoise", { type: "number", w: "80px", step: 0.01, min: 0.3, max: 0.95 })),
+        h("td", {}, h("input", { type: "checkbox", checked: k.passes >= 2, title: "Render this kind a second time at twice the size, so its pixels are big enough to be drawn cleanly. For kinds above 64 px with SD 1.5 (see the Check tab). About four times slower per image.", onchange: (e) => { k.passes = e.target.checked ? 2 : 1; dirty = true; } })),
         h("td", {}, iconBtn("x", "Remove this kind", () => { m.kinds.splice(i, 1); dirty = true; drawGroups(); }))))));
     body.append(
       h("div", { class: "panel" }, h("div", { class: "panel-head" }, h("h2", {}, "Groups"),
@@ -2820,6 +2876,14 @@ async function modelEditor(main, mid, tab) {
           field("Size without a kind (px)", "size", null, { type: "number" }), field("Repeats", "repeats", "0: automatic (about 300 steps per epoch)", { type: "number" })),
         field("Words to avoid", "negative", "added to the generator's negative prompt and to the training previews, e.g. lit from below, shadows on top"),
         field("Fill for new sprites (%)", "fill", "50 to 100: how much of the canvas a new sprite's longest side takes (100: edge to edge; 90 leaves 3 px each side on 64 px). 0: as the LoRA draws it. A kind's own Fill overrides it; remasters keep the original's size", { type: "number" }),
+        h("div", { class: "inline-fields", style: { marginTop: "14px" } },
+          h("div", { class: "field" }, h("label", {}, "Symmetry of new designs"), h("select", { onchange: (e) => { m.mirror = e.target.value; dirty = true; } },
+            [["auto", "Automatic (like the model's sprites)"], ["left", "Always (mirror the left half)"], ["right", "Always (mirror the right half)"], ["none", "Never"]].map(([v, t]) => h("option", { value: v, selected: (m.mirror || "auto") === v }, t))),
+            h("div", { class: "hint" }, "A sprite generated from a description or a sketch is mirrored about its own middle. Remasters follow their original.")),
+          field("Colours kept", "colours", "the most colours a generated sprite keeps (2 to 256). 0: as many as the model's own sprites use", { type: "number" })),
+        h("div", { class: "field" }, h("label", { class: "row", style: { gap: "8px" } },
+          h("input", { type: "checkbox", checked: m.balance !== false, onchange: (e) => { m.balance = e.target.checked; dirty = true; } }), "Balance the training set"),
+          h("div", { class: "hint" }, "Variants of one design, and the kinds with the most sprites, are seen less often in training, so neither takes over. Build the training set again after changing it.")),
         field("Relight for training (0 to 100)", "relight", "sprites whose shading is lit from below get their edges relit from the top in the training set (50 to 70 works well); build the training set again and retrain", { type: "number" }),
         field("Batches leave out", "batch_skip", "a pattern of file names, e.g. two-state art: _(armored|vulnerable)$", { mono: true }),
         saveBar()),
@@ -2849,9 +2913,30 @@ async function modelEditor(main, mid, tab) {
           } }, "Delete this model")))));
   };
 
+  // ---- check: what stands between this model and good sprites (pxmodel.py check)
+  let checkBase = "sd15";
+  const drawCheck = async () => {
+    body.innerHTML = "";
+    const list = h("div", { class: "stack" }, h("p", { class: "muted" }, "Checking…"));
+    body.append(h("div", { class: "panel" },
+      h("div", { class: "panel-head" }, h("h2", {}, "Check"),
+        seg([{ id: "sd15", label: "SD 1.5" }, { id: "sdxl", label: "SDXL" }], checkBase, (v) => { checkBase = v; drawCheck(); })),
+      h("p", { class: "muted small" }, "What would hold back the sprites this model makes: how big its pixels are for the base model, how long it trains, variants of the same design, words, the sprites themselves. Nothing is changed. Unsaved edits are not counted: save first."),
+      list));
+    const r = await attempt(() => api(`/models/${mid}/check?base=${checkBase}`));
+    if (!r || tab !== "check") return;
+    const cls = { problem: "bad", advice: "warn", ok: "ok" };
+    const word = { problem: "Problem", advice: "Advice", ok: "Fine" };
+    list.replaceChildren(
+      h("p", {}, r.problems ? `${r.problems} problem${r.problems === 1 ? "" : "s"} to fix before training.` : "No problem found."),
+      ...r.findings.map((f) => h("div", { class: "note " + cls[f.level] },
+        h("strong", {}, `${word[f.level]} · ${f.topic}. `), f.text,
+        f.fix ? h("div", { style: { marginTop: "4px" } }, h("strong", {}, "What to do: "), f.fix) : null)));
+  };
+
   const draw = () => {
     drawHead();
-    ({ sprites: drawSprites, groups: drawGroups, previews: drawPreviews, settings: drawSettings }[tab] || drawSprites)();
+    ({ sprites: drawSprites, groups: drawGroups, previews: drawPreviews, settings: drawSettings, check: drawCheck }[tab] || drawSprites)();
   };
   const warn = (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
   window.addEventListener("beforeunload", warn);
@@ -3365,20 +3450,25 @@ routes.updates = async (main) => {
       h("div", { class: "panel-head" }, h("h2", {}, it.name),
         it.ok ? (it.behind ? h("span", { class: "tag amber" }, `${it.latest} available`) : h("span", { class: "tag ok" }, "up to date")) : h("span", { class: "tag bad" }, "cannot check")),
       it.studio ? studioNotes(it) : null,
+      it.blocked && it.blocked.length ? h("div", { class: "note warn", role: "status" }, h("b", {}, "Locked for now: "),
+        it.blocked.join("; "), ". The update unlocks by itself when nothing is running (this page looks again every 10 seconds).") : null,
       it.backups_bytes ? h("p", { class: "small muted" }, `Kept previous versions: ${fmtBytes(it.backups_bytes)}`) : null,
       it.repo_url ? h("p", { class: "small" }, h("a", { href: it.repo_url, target: "_blank", rel: "noopener noreferrer" }, "GitHub page"),
         it.behind && it.release_url ? [" · ", h("a", { href: it.release_url, target: "_blank", rel: "noopener noreferrer" }, `Release ${it.latest}`)] : null) : null,
       it.behind && it.notes ? h("details", { class: "small", open: true }, h("summary", {}, `What's new in ${it.latest}`),
-        h("pre", { class: "mono", style: { whiteSpace: "pre-wrap", maxHeight: "260px", overflow: "auto", margin: "6px 0 10px" } }, it.notes)) : null,
+        h("div", { class: "md-box" }, markdown(it.notes))) : null,
       it.ok ? [
-        h("p", { class: "small" }, `Installed ${it.current}`, `, latest release ${it.latest}`, h("span", { class: "muted mono" }, "  " + it.path)),
+        h("p", { class: "small" }, `Installed ${it.current}`, it.current_date ? ` (${ymd(it.current_date)})` : "",
+          `, latest release ${it.latest}`, it.latest_date ? ` (${ymd(it.latest_date)})` : "", h("span", { class: "muted mono" }, "  " + it.path)),
         it.dirty ? h("div", { class: "note warn" }, "Tracked files were edited here: update by hand (git stash, then update, then git stash pop), or the update refuses.") : null,
-        it.behind ? h("button", { class: "btn primary", type: "button", disabled: it.dirty, onclick: () => start(targets[it.name],
+        it.behind ? h("button", { class: "btn primary", type: "button", disabled: it.dirty || (it.blocked && it.blocked.length > 0),
+          title: it.blocked && it.blocked.length ? "Locked: " + it.blocked.join("; ") : "", onclick: () => start(targets[it.name],
           it.studio ? `Update Sprite Studio from ${it.current} to ${it.latest}? No job may be running. The page restarts by itself in a few seconds; if the new version does not start or answer, the previous one is put back automatically.`
             : `Update ${it.name} from ${it.current} to ${it.latest}?${it.name === "ComfyUI" ? " ComfyUI restarts at the end." : " No training should be running."} If its check fails, the previous version is put back. It runs as a job: you can follow it in Jobs.`,
           "Update " + it.name, "Update") }, "Update now") : null,
       ] : h("p", { class: "muted small" }, it.error || "unknown error"),
-      it.studio && it.can_roll_back ? h("div", { class: "row", style: { marginTop: "8px" } }, h("button", { class: "btn ghost sm", type: "button", onclick: () => start("studio-rollback",
+      it.studio && it.can_roll_back ? h("div", { class: "row", style: { marginTop: "8px" } }, h("button", { class: "btn ghost sm", type: "button", disabled: it.blocked && it.blocked.length > 0,
+        title: it.blocked && it.blocked.length ? "Locked: " + it.blocked.join("; ") : "", onclick: () => start("studio-rollback",
         "Put the previous Sprite Studio version back (the copy kept before the last update)? The page restarts by itself.", "Go back", "Go back") }, "Go back to the previous version")) : null)) : []));
   };
   const check = async (force) => {
@@ -3388,6 +3478,17 @@ routes.updates = async (main) => {
   };
   $("#recheck").addEventListener("click", () => check(true));
   await check(true);
+  // The locks come and go with the jobs: the page looks again every 10 s (the check of the versions is reused, not redone).
+  const live = autoRefresh({
+    host: box,
+    first: false,
+    fetch: () => api("/updates"),
+    every: () => 10000,
+    signature: (d) => JSON.stringify(d.items.map((i) => [i.name, i.blocked, i.pending, i.behind])),
+    rebuild: (d) => { if (!checking) { data = d; draw(); } },
+  });
+  live.adopt(data || { items: [] });
+  onLeave(live.stop);
 };
 
 setTray(S.tray);
