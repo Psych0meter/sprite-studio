@@ -129,8 +129,9 @@ they show changes.
   `pxcomfy.py` stays standard-library only.
 - **Bash**: `set -euo pipefail` (or `-uo` where failures are handled),
   tabs, ShellCheck clean, a comment header that is also the `-h` help.
-- **JavaScript**: `app.js` (the page) and `palette.js` (pure palette
-  arithmetic), no framework, no bundler, no CDN; elements
+- **JavaScript**: `app.js` (the page), `palette.js` (pure palette
+  arithmetic) and `markdown.js` (pure Markdown reading, for release notes:
+  it returns a tree and the page builds elements, never HTML), no framework, no bundler, no CDN; elements
   through `h()`; in-app dialogs (`askText`, `askConfirm`), never the
   browser's `prompt` or `confirm`; 2-space indentation.
 - **Palette arithmetic is duplicated on purpose**: `webapp/static/palette.js`
