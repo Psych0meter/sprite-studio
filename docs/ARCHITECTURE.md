@@ -237,7 +237,12 @@ The stored `previews` list is unchanged (`"prompt --n words to avoid"`).
   `<lora_home>/sd-scripts` (a `git fetch --tags`; a checkout is behind when the
   release tag is not an ancestor of `HEAD`, so a checkout past the release is
   left alone). It never pulls or installs. The answer is cached for 15 minutes
-  (`?force=1` looks again) and one check runs at a time.
+  (`?force=1` looks again) and one check runs at a time. Each item carries
+  `current_date` and `latest_date` (Unix times): for a checkout, the commit
+  dates of `HEAD` and of the release tag; for Sprite Studio, the installed
+  version's date in `CHANGELOG.md` (`## [X.Y.Z] - date`, `changelog_date`) and
+  the release's `published_at` from GitHub (also what supplies `notes`, the
+  release body, kept to 12 000 characters); 0 when unknown.
   `POST /api/updates/apply` (`{"target": "comfyui"|"sd-scripts"|"studio"|
   "studio-rollback"}`, administrators only) submits a CPU-lane `update` job
   running `scripts/pxupdate.py <target>`; 409 while a GPU job or another

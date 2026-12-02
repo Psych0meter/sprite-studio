@@ -1598,6 +1598,32 @@ def github_slug(url: str) -> str | None:
     return m.group(1) if m else None
 
 
+def _iso_time(text: object) -> float:
+    """A GitHub timestamp (2026-12-05T10:00:00Z) as a Unix time; 0 when it is not one."""
+    try:
+        return dt.datetime.fromisoformat(str(text).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def changelog_date(folder: Path, version: str) -> float:
+    """The date of a version in a CHANGELOG.md (`## [0.3.4] - 2026-11-10`, noon UTC), or 0."""
+    try:
+        text = (folder / "CHANGELOG.md").read_text(errors="replace")
+    except OSError:
+        return 0.0
+    m = re.search(rf"^## \[{re.escape(version)}\] - (\d{{4}}-\d\d-\d\d)", text, re.M)
+    return _iso_time(m.group(1) + "T12:00:00+00:00") if m else 0.0
+
+
+def commit_time(repo: Path, rev: str) -> float:
+    """When a commit (or the commit a tag names) was made; 0 when git cannot say."""
+    try:
+        return float(_git(repo, "log", "-1", "--format=%ct", rev + "^{commit}"))
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return 0.0
+
+
 def release_links(remote: str, tag: str | None, want_notes: bool) -> dict:
     """The GitHub page of a repository, and (when a newer release exists) the page and notes of that release.
     Only github.com is asked, with a short timeout; any failure leaves the link and no notes."""
@@ -1611,17 +1637,19 @@ def release_links(remote: str, tag: str | None, want_notes: bool) -> dict:
     if want_notes:
         key = (slug, tag)
         if key not in _notes_cache:
-            notes = ""
+            notes, published = "", 0.0
             try:
                 req = urllib.request.Request(
                     f"https://api.github.com/repos/{slug}/releases/tags/{tag}",
                     headers={"Accept": "application/vnd.github+json", "User-Agent": "sprite-studio"},
                 )
                 with urllib.request.urlopen(req, timeout=8) as r:  # noqa: S310  (a fixed https host)
-                    notes = str(json.loads(r.read(200000)).get("body") or "")[:12000]
+                    release = json.loads(r.read(200000))
+                notes = str(release.get("body") or "")[:12000]
+                published = _iso_time(release.get("published_at"))
             except (OSError, ValueError):
                 pass
-            _notes_cache[key] = {"notes": notes}
+            _notes_cache[key] = {"notes": notes, "published": published}
         out.update(_notes_cache[key])
     return out
 
@@ -1643,13 +1671,19 @@ def check_repo_update(name: str, repo: Path) -> dict:
             ).returncode
             == 0
         )
+        links = release_links(_git(repo, "remote", "get-url", "origin"), tag, not at_or_past)
+        current_date = commit_time(repo, "HEAD")
         info.update(
             ok=True,
             current=_git(repo, "describe", "--tags", "--always"),
             latest=tag,
             behind=0 if at_or_past else 1,
             dirty=bool(_git(repo, "status", "--porcelain", "--untracked-files=no")),  # tracked files edited here
-            **release_links(_git(repo, "remote", "get-url", "origin"), tag, not at_or_past),
+            current_date=current_date,  # (the installed commit's date; when it is the release itself, the release's)
+            latest_date=commit_time(repo, tag)
+            or links.get("published", 0.0)
+            or (0.0 if not at_or_past else current_date),
+            **links,
         )
     except (OSError, ValueError, subprocess.TimeoutExpired, pxupdate.UpdateError) as e:
         info.update(ok=False, error=str(e)[:300])
@@ -1691,13 +1725,17 @@ def check_studio_update() -> dict:
         if not tag:
             raise OSError("no released version (a vX.Y.Z tag) found upstream")
         behind = pxupdate.version_key(tag) > pxupdate.version_key(VERSION)
+        links = release_links(repo, tag, behind)
+        current_date = changelog_date(pxupdate.app_dir(), VERSION)
         info.update(
             ok=True,
             current="v" + VERSION,
             latest=tag,
             behind=1 if behind else 0,
             dirty=False,
-            **release_links(repo, tag, behind),
+            current_date=current_date,
+            latest_date=links.get("published", 0.0) if behind else current_date,
+            **links,
         )
     except (OSError, ValueError, subprocess.TimeoutExpired, pxupdate.UpdateError) as e:
         info.update(ok=False, error=str(e)[:300])

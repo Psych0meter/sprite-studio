@@ -3456,7 +3456,8 @@ routes.updates = async (main) => {
       it.behind && it.notes ? h("details", { class: "small", open: true }, h("summary", {}, `What's new in ${it.latest}`),
         h("div", { class: "md-box" }, markdown(it.notes))) : null,
       it.ok ? [
-        h("p", { class: "small" }, `Installed ${it.current}`, `, latest release ${it.latest}`, h("span", { class: "muted mono" }, "  " + it.path)),
+        h("p", { class: "small" }, `Installed ${it.current}`, it.current_date ? ` (${ymd(it.current_date)})` : "",
+          `, latest release ${it.latest}`, it.latest_date ? ` (${ymd(it.latest_date)})` : "", h("span", { class: "muted mono" }, "  " + it.path)),
         it.dirty ? h("div", { class: "note warn" }, "Tracked files were edited here: update by hand (git stash, then update, then git stash pop), or the update refuses.") : null,
         it.behind ? h("button", { class: "btn primary", type: "button", disabled: it.dirty, onclick: () => start(targets[it.name],
           it.studio ? `Update Sprite Studio from ${it.current} to ${it.latest}? No job may be running. The page restarts by itself in a few seconds; if the new version does not start or answer, the previous one is put back automatically.`
