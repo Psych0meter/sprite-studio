@@ -40,12 +40,19 @@ model.json:
             hand); name_pattern: its first capture is the sprite's own
             words ("acid spitter"), formatted by name_format ("{} state");
             palette: a palette id put on what is generated for the group
-  kinds    [ {id, label, words, keywords, negative, size, fill, tile, edge, pattern, denoise} ]
+  colours                   the most colours a generated sprite keeps (2 to 256); 0: as many as the
+                            model's own sprites use
+  balance                   true: in training, the variants of one design and the kinds with the most
+                            sprites are seen less often, so neither takes over
+  mirror                    new designs (no starting sprite): "auto" (mirrored when the model's own
+                            sprites are symmetric), "none", "left" or "right" (the half that is kept)
+  kinds    [ {id, label, words, keywords, negative, size, fill, tile, edge, pattern, denoise, passes} ]
             the second, optional axis: a size class (small 32 px, large
             128 px...). size sets the pixel grid and the final size;
             denoise, how far a remaster goes (default 0.7); keywords: extra
             words for this kind (in captions and prompts); negative: words the
-            generator avoids for this kind
+            generator avoids for this kind; passes: 2 renders the kind a second time at twice
+            the size, so its pixels are big enough to be drawn cleanly (big kinds)
   sprites  { "file.png": {group, kind, words, exclude} }
             per-sprite choices made by hand; they win over the patterns
   batch_skip   regex of sprites a batch leaves out (two-state art...)
@@ -68,6 +75,7 @@ background".
   pxmodel.py preview-plan <model> --out DIR --name N   the preview renders a run is missing (TSV)
   pxmodel.py prompt <model> --group G [--kind K] [--extra TEXT] [--colours TEXT]
                   [--refs-kind K] [--exclude FILE] [--palette P]   prompt, refs and size, as JSON
+  pxmodel.py check <model> [--base sd15|sdxl] [--epochs N] [--json]   what stands between it and good sprites
   pxmodel.py batch-list <model> [--groups a,b] [--kinds a,b]
   pxmodel.py invent-list <model> [--groups a,b] [--kinds a,b]
 """
@@ -259,7 +267,7 @@ def normalise(m, mid):
     m.setdefault("colours_from", "self" if is_neutral(m) else "group")
     m.setdefault("tail", "")
     m.setdefault("size", 64)
-    m.setdefault("repeats", 4)
+    m.setdefault("repeats", 0)  # 0: automatic, about 300 steps per epoch
     m.setdefault("groups", [])
     m.setdefault("kinds", [])
     m.setdefault("sprites", {})
@@ -270,6 +278,13 @@ def normalise(m, mid):
     m.setdefault("project", "")
     m.setdefault("relight", 0)  # 0..100: training images of sprites lit from below are relit from the top
     m.setdefault("fill", 0)  # 50..100: share of the canvas new sprites fill (0: the render's own scale)
+    try:  # the most colours a generated sprite keeps; 0: as many as the model's own sprites have
+        m["colours"] = max(0, min(pxtool.MAX_COLOURS, int(m.get("colours") or 0)))
+    except (TypeError, ValueError):
+        m["colours"] = 0
+    m.setdefault("balance", True)  # training: variants of one design and crowded kinds count less
+    if m.get("mirror") not in ("auto", "none", "left", "right"):
+        m["mirror"] = "auto"  # new designs: mirrored when the model's own sprites are symmetric
     m["fill"] = _fill(m["fill"])
     for g in m["groups"]:
         g.setdefault("label", g["id"])
@@ -292,6 +307,7 @@ def normalise(m, mid):
         k.setdefault("denoise", 0.7)
         k.setdefault("keywords", "")
         k.setdefault("negative", "")
+        k["passes"] = 2 if int(k.get("passes", 1) or 1) >= 2 else 1  # 2: a second render pass at twice the size
     return m
 
 
@@ -406,6 +422,51 @@ def find_duplicates(m):
     return sorted(out)
 
 
+def _signature(path, n=24):
+    """What a sprite looks like at a glance: its drawing (cropped to what is drawn) as n x n values of shape and
+    of light, as one unit vector. Two sprites with a scalar product near 1 are variants of one design."""
+    import numpy as np
+
+    im = Image.open(path).convert("RGBA")
+    box = im.getchannel("A").getbbox()
+    if box:
+        im = im.crop(box)
+    side = max(im.size)  # on a square, so a tall sprite and a wide one stay different
+    sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    sq.paste(im, ((side - im.width) // 2, (side - im.height) // 2))
+    a = np.asarray(sq.resize((n, n), Image.Resampling.BOX)).astype(float)
+    al = a[..., 3] / 255
+    lum = (0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]) / 255
+    lum = (lum - (lum * al).sum() / max(al.sum(), 1e-6)) * al  # light and shade inside the drawing
+    v = np.concatenate([(al - al.mean()).ravel(), lum.ravel()])
+    return v / (np.linalg.norm(v) or 1.0)
+
+
+SIMILAR = 0.8  # how alike two sprites are (0 to 1) to count as variants of the same design
+
+
+def similar_groups(m, threshold=SIMILAR, rows=None):
+    """Sets of sprites that are variants of one design (the same ship redrawn, small edits of one drawing):
+    [[first, variant, ...], ...], sets of one included. Only sprites of the same group and kind are compared.
+    Each sprite joins the first set whose first sprite it is close enough to, so one set never chains from
+    one design to another through look-alikes."""
+    by = {}
+    for s in rows if rows is not None else sprites(m):
+        by.setdefault((s["group"], s["kind"]), []).append(s)
+    out = []
+    for _key, ss in sorted(by.items(), key=lambda kv: str(kv[0])):
+        leaders = []  # (signature, [names])
+        for s in ss:
+            v = _signature(s["path"])
+            best = max(leaders, key=lambda ld: float(ld[0] @ v), default=None)
+            if best is not None and float(best[0] @ v) >= threshold:
+                best[1].append(s["name"])
+            else:
+                leaders.append((v, [s["name"]]))
+        out += [names for _v, names in leaders]
+    return out
+
+
 def caption(m, group, kind, own_words, colours, extra=""):
     parts = [m["trigger"]]
     if group:
@@ -454,6 +515,42 @@ def frame(path, res, target, light=0):
     return out.convert("RGB")
 
 
+STEPS_PER_EPOCH = 300  # what an epoch aims at when the model's repeats are automatic (0)
+
+
+def sprite_weights(m, rows):
+    """{name: weight} of the trained sprites, 1 for a sprite that stands alone. With the model's balance on:
+    a design drawn n times weighs n ** -0.5 per drawing (ten variants count like three sprites, not ten), and
+    the sprites of a kind (within a group) that has fewer designs than the biggest weigh more, up to 3 times,
+    so a kind with five sprites is still learned next to one with two hundred."""
+    w = {s["name"]: 1.0 for s in rows}
+    if not m.get("balance", True) or len(rows) < 2:
+        return w
+    sets = similar_groups(m, rows=rows)
+    for names in sets:
+        for n in names:
+            w[n] = len(names) ** -0.5
+    mass = {}
+    for s in rows:
+        mass[(s["group"], s["kind"])] = mass.get((s["group"], s["kind"]), 0.0) + w[s["name"]]
+    top = max(mass.values())
+    for s in rows:
+        w[s["name"]] *= min(3.0, (top / mass[(s["group"], s["kind"])]) ** 0.5)
+    return w
+
+
+def sprite_repeats(m, rows, repeats=0):
+    """{name: times seen per epoch}. repeats 0: about STEPS_PER_EPOCH steps per epoch (or one per sprite when
+    there are more sprites than that); else that many per sprite on average. Whole numbers, at least 1."""
+    if not rows:
+        return {}
+    repeats = repeats or m["repeats"]
+    total = len(rows) * repeats if repeats else max(STEPS_PER_EPOCH, len(rows))
+    w = sprite_weights(m, rows)
+    scale = total / sum(w.values())
+    return {n: max(1, min(30, round(v * scale))) for n, v in w.items()}
+
+
 def dataset(m, dst, res=512, repeats=0):
     repeats = repeats or m["repeats"]
     if not glob.glob(os.path.join(sprites_dir(m["id"]), "*.png")) and m["imports"]:
@@ -469,16 +566,16 @@ def dataset(m, dst, res=512, repeats=0):
         rows.append((s, caption(m, g, k, s["words"], describe(m, [s["path"]])), target_size(k, s["w"], s["h"])))
     if not rows:
         raise SystemExit(f"model {m['id']}: no sprite to learn from (add sprites, and put them in an enabled group)")
-    if not repeats:
-        repeats = max(1, min(30, round(300 / len(rows))))
+    reps = sprite_repeats(m, [s for s, _t, _g in rows], repeats)
     if os.path.isdir(dst):
         shutil.rmtree(dst)
-    img_dir = os.path.join(dst, "img", f"{repeats}_{m['trigger']}")
-    os.makedirs(img_dir)
     thumbs = []
     relit = []
     for s, text, target in rows:
         sid = s["name"][:-4]
+        # (sd-scripts reads the times an image is seen per epoch from its folder's name: <times>_<trigger>)
+        img_dir = os.path.join(dst, "img", f"{reps[s['name']]}_{m['trigger']}")
+        os.makedirs(img_dir, exist_ok=True)
         light = m["relight"] if m["relight"] and light_direction(s["path"])[0] < -0.3 else 0
         if light:
             relit.append(sid)
@@ -488,14 +585,23 @@ def dataset(m, dst, res=512, repeats=0):
             fh.write(text + "\n")
         thumbs.append(img.resize((128, 128), Image.Resampling.NEAREST))
     with open(os.path.join(dst, "captions.csv"), "w", newline="") as fh:
-        csv.writer(fh).writerows([("id", "caption")] + [(s["name"][:-4], t) for s, t, _ in rows])
+        csv.writer(fh).writerows(
+            [("id", "caption", "repeats")] + [(s["name"][:-4], t, reps[s["name"]]) for s, t, _ in rows]
+        )
     cols = 12
     sheet = Image.new("RGB", (cols * 128, ((len(thumbs) + cols - 1) // cols) * 128), (30, 30, 40))
     for i, t in enumerate(thumbs):
         sheet.paste(t, ((i % cols) * 128, (i // cols) * 128))
     sheet.save(os.path.join(dst, "sheet.png"))
     left = [s["name"] for s in sprites(m) if not s["trained"]]
-    print(f"{m['id']}: {len(rows)} images in {img_dir} ({repeats} repeats = {len(rows) * repeats} steps per epoch)")
+    steps = sum(reps.values())
+    spread = sorted(set(reps.values()))
+    times = f"{spread[0]}" if len(spread) == 1 else f"{spread[0]} to {spread[-1]}"
+    print(
+        f"{m['id']}: {len(rows)} images in {os.path.join(dst, 'img')} (each seen {times} times = {steps} steps per epoch)"
+    )
+    if len(spread) > 1:
+        print("balanced: variants of one design and the kinds with the most sprites are seen less often than the rest")
     if relit:
         print(
             f"relit from the top (strength {m['relight']}): {len(relit)} sprites lit from below:",
@@ -561,7 +667,36 @@ def prompt(m, group_id, kind_id=None, extra="", colours="", refs_kind=None, excl
         "negative": negative(m, k),
         "trigger": m["trigger"],
         "neutral": is_neutral(m),
+        "mirror": new_mirror(m, group_id, kind_id),
+        "colours": m["colours"] or sprite_colours(refs),
+        "passes": int(k.get("passes", 1)) if k else 1,
     }
+
+
+def sprite_colours(paths, limit=40):
+    """How many colours the sprites use: what 9 in 10 of them stay within, rounded up to a multiple of 4,
+    between 8 and the usual limit. A generated sprite cut down to that many keeps the detail the originals
+    have and drops the extra shades a render adds, which read as noise."""
+    import numpy as np
+
+    paths = list(paths)
+    counts = []
+    for f in paths[:: max(1, len(paths) // limit)]:
+        a = np.asarray(Image.open(f).convert("RGBA"))
+        counts.append(len(np.unique(a[a[..., 3] > 0][:, :3], axis=0)))
+    if not counts:
+        return pxtool.STANDARD_COLOURS
+    n = int(np.percentile(counts, 90))
+    return max(8, min(pxtool.STANDARD_COLOURS, -(-n // 4) * 4))
+
+
+def new_mirror(m, group_id, kind_id=None):
+    """How a new design (no starting sprite) is mirrored: the model's choice, or with "auto" the left half
+    mirrored when 8 in 10 of the group's sprites of that kind are symmetric."""
+    if m.get("mirror", "auto") != "auto":
+        return m["mirror"]
+    sym = model_symmetry(m, group_id, kind_id)
+    return "left" if sym is not None and sym >= 0.8 else "none"
 
 
 BASE_NEGATIVE = (
@@ -738,6 +873,161 @@ def invent_list(m, groups=None, kinds=None):
     return out
 
 
+# ---------------------------------------------------------------- check
+
+RENDER = {"sd15": 512, "sdxl": 1024}
+GOOD_SCALE = 6  # render pixels per sprite pixel from which a model draws clean pixels (it draws 8 px features)
+MIN_SCALE = 4  # below this, sprite pixels are smaller than what the model can draw: noise
+MANY_STEPS = 6000  # a style LoRA is usually learned in 1500 to 4000 steps
+
+
+def model_symmetry(m, group_id=None, kind_id=None, rows=None):
+    """The share (0 to 1) of the sprites of a group and kind (or of the group, or of the model, when there are
+    none) that are left-right symmetric; None with no sprite at all."""
+    ss = [s for s in (rows if rows is not None else sprites(m)) if not s["exclude"]]
+    pick = [s for s in ss if s["group"] == group_id and (not kind_id or s["kind"] == kind_id)]
+    pick = pick or [s for s in ss if s["group"] == group_id] or ss
+    if not pick:
+        return None
+    pick = pick[:: max(1, len(pick) // 40)]  # a sample is enough
+    return sum(1 for s in pick if pxtool._symmetric(s["path"])) / len(pick)
+
+
+def kind_scale(m, kind, res=512):
+    """Render pixels per sprite pixel of a kind (or of the model's size), with its second pass counted."""
+    size = int(kind["size"]) if kind and kind.get("size") else int(m["size"])
+    return pxtool.pixel_scale(size, res) * (2 if kind and kind.get("passes", 1) >= 2 else 1)
+
+
+def check(m, base="sd15", epochs=0):
+    """What stands between this model and good sprites, as a list of findings, the worst first:
+    {level: "problem" | "advice" | "ok", topic, text, fix}. Nothing is changed. base: sd15 or sdxl;
+    epochs: the epochs a training would run (0: the usual ones)."""
+    res = RENDER.get(base, 512)
+    epochs = int(epochs or (8 if base == "sdxl" else 12))
+    out = []
+
+    def add(level, topic, text, fix=""):
+        out.append({"level": level, "topic": topic, "text": text, "fix": fix})
+
+    ss = sprites(m)
+    trained = [s for s in ss if s["trained"]]
+    if not trained:
+        add("problem", "Sprites", "No sprite is learned: the model has none in a group that is on.",
+            "Add sprites in the Sprites tab and put them in a group.")  # fmt: skip
+        return out
+    kinds = {k["id"]: k for k in m["kinds"]}
+    label = lambda k: k["label"] if k else "No kind"  # noqa: E731
+
+    # 1. how big a sprite pixel is in what the model draws
+    for kid in sorted({s["kind"] for s in trained}, key=lambda x: str(x)):
+        k = kinds.get(kid)
+        size = int(k["size"]) if k else max(max(s["w"], s["h"]) for s in trained if s["kind"] == kid)
+        scale = pxtool.pixel_scale(size, res) * (2 if k and k.get("passes", 1) >= 2 else 1)
+        n = sum(1 for s in trained if s["kind"] == kid)
+        what = f"{label(k)} ({size} px, {n} sprites): {scale} render pixels per sprite pixel"
+        if scale < MIN_SCALE:
+            add("problem", "Pixel size", what + ". The model draws details about 8 pixels wide, so pixels this small "
+                "are learned and drawn as noise.",
+                "Turn on the kind's second pass, train with SDXL (twice the pixels), or make the kind smaller "
+                f"({res // MIN_SCALE} px or less).")  # fmt: skip
+        elif scale < GOOD_SCALE:
+            add("advice", "Pixel size", what + ": on the small side. Fine lines and single pixels come out soft or "
+                "speckled.", "The kind's second pass (Groups and kinds) draws it at twice the size.")  # fmt: skip
+        else:
+            add("ok", "Pixel size", what + ".")
+    # sprites that are not the size of their kind
+    off = [s["name"] for s in trained if kinds.get(s["kind"]) and max(s["w"], s["h"]) > int(kinds[s["kind"]]["size"])]
+    if off:
+        add("problem", "Sprite sizes", f"{len(off)} sprite(s) are bigger than their kind's size and are learned on "
+            f"a finer grid than the kind's: {', '.join(off[:6])}{' ...' if len(off) > 6 else ''}.",
+            "Put them in the kind of their size, or resize them.")  # fmt: skip
+
+    # 2. variants of one design
+    sets = similar_groups(m, rows=trained)
+    multi = [x for x in sets if len(x) > 1]
+    in_sets = sum(len(x) for x in multi)
+    if in_sets >= 0.3 * len(trained):
+        text = (f"{len(trained)} sprites are {len(sets)} different designs: {in_sets} of them are variants of "
+                f"another one (the biggest set has {max(len(x) for x in multi)}).")  # fmt: skip
+        if m.get("balance", True):
+            add("ok", "Variants", text + " Balance is on: a design's variants are seen less often, so it does not "
+                "take over.")  # fmt: skip
+        else:
+            add("problem", "Variants", text + " The model learns those designs many times over and copies them.",
+                "Turn on Balance (Settings), or keep the best two or three of each design.")  # fmt: skip
+    per_kind = {}
+    for x in sets:
+        kid = next(s["kind"] for s in trained if s["name"] == x[0])
+        per_kind[kid] = per_kind.get(kid, 0) + 1
+    few = [f"{label(kinds.get(kid))} ({n})" for kid, n in per_kind.items() if n < 4]
+    if few and len(per_kind) > 1:
+        add("advice", "Few designs", "Kinds with fewer than 4 different designs: " + ", ".join(few) + ". The model "
+            "can only copy them.", "Add designs to them, or expect remasters rather than new sprites there.")  # fmt: skip
+
+    # 3. how long the training is
+    steps = sum(sprite_repeats(m, trained).values())
+    total = steps * epochs
+    text = f"{steps} steps per epoch, {total} in {epochs} epochs."
+    if total > MANY_STEPS:
+        best = max(2, round(3000 / steps / 2) * 2)
+        add("problem" if m["repeats"] else "advice", "Training length", text + " A style is usually learned in 1500 "
+            "to 4000 steps; past that the LoRA copies its sprites, their noise included.",
+            ("Set Repeats to 0 (automatic) in Settings. " if m["repeats"] else "")
+            + f"Compare the early epochs first (around epoch {best}), or train fewer epochs.")  # fmt: skip
+    elif total < 1000:
+        add("advice", "Training length", text + " That is short: the style may not be learned.", "More epochs.")
+    else:
+        add("ok", "Training length", text)
+
+    # 4. words
+    for g in m["groups"]:
+        if not g["enabled"]:
+            continue
+        pat = g.get("name_pattern") or ""
+        if pat and g.get("name_format", "{}") != "{}" and re.compile(pat).groups == 0:
+            add("advice", "Words", f"Group {g['label']}: \"own words from\" ({pat}) has no bracketed part, so its "
+                f"format ({g['name_format']}) is never used and sprites get no words of their own.",
+                "Give it a bracketed part, e.g. ^enemy_(.+)$, or empty both.")  # fmt: skip
+        if not g["keywords"] and not any(s["words"] for s in trained if s["group"] == g["id"]):
+            add("advice", "Words", f"Group {g['label']}: no keywords and no sprite has words of its own, so every "
+                "caption of a kind is the same. Words you add when generating (spikes, wings...) were never "
+                "learned and steer little.",
+                "Describe the group's look in its keywords, and name parts in the sprites' own words.")  # fmt: skip
+    bad = [p for p in m["previews"] if p.strip() and not p.strip().startswith(m["trigger"])]
+    if bad:
+        add("problem", "Preview prompts", f"{len(bad)} preview prompt(s) do not start with the trigger word "
+            f"{m['trigger']}: they show plain Stable Diffusion, not the LoRA.", "Auto-fix in Preview prompts.")  # fmt: skip
+
+    # 5. the sprites themselves
+    import numpy as np
+
+    soft, many = [], []
+    for s in trained[:: max(1, len(trained) // 120)]:
+        a = np.asarray(Image.open(s["path"]).convert("RGBA"))
+        if ((a[..., 3] > 0) & (a[..., 3] < 255)).mean() > 0.01:
+            soft.append(s["name"])
+        if len(np.unique(a[a[..., 3] > 0][:, :3], axis=0)) > pxtool.STANDARD_COLOURS:
+            many.append(s["name"])
+    if soft:
+        add("advice", "Sprites", f"{len(soft)} sprite(s) have half-transparent pixels (soft edges): {', '.join(soft[:5])}"
+            f"{' ...' if len(soft) > 5 else ''}. They are not pixel art and teach blurry edges.",
+            "Leave them out, or redraw their edges.")  # fmt: skip
+    if many:
+        add("advice", "Sprites", f"{len(many)} sprite(s) have more than {pxtool.STANDARD_COLOURS} colours: "
+            f"{', '.join(many[:5])}{' ...' if len(many) > 5 else ''}.", "Reduce their colours, or leave them out.")  # fmt: skip
+    sym = model_symmetry(m, rows=trained)
+    if sym is not None and sym >= 0.8 and m.get("mirror") == "none":
+        add("advice", "Symmetry", f"{round(sym * 100)} % of the sprites are symmetric but new designs are not "
+            "mirrored.", "Set Symmetry of new designs to automatic (Settings).")  # fmt: skip
+    loose = [s["name"] for s in ss if not s["group"] and not s["exclude"]]
+    if loose:
+        add("advice", "Sprites", f"{len(loose)} sprite(s) are in no group and are not learned: "
+            f"{', '.join(loose[:5])}{' ...' if len(loose) > 5 else ''}.", "Sort them in the Sprites tab.")  # fmt: skip
+    order = {"problem": 0, "advice": 1, "ok": 2}
+    return sorted(out, key=lambda f: order[f["level"]])
+
+
 # ---------------------------------------------------------------- command line
 
 
@@ -786,6 +1076,11 @@ def main():
     p.add_argument("model")
     p.add_argument("--groups", default="")
     p.add_argument("--kinds", default="")
+    p = sub.add_parser("check")
+    p.add_argument("model")
+    p.add_argument("--base", default="sd15", choices=sorted(RENDER))
+    p.add_argument("--epochs", type=int, default=0)
+    p.add_argument("--json", action="store_true")
     p = sub.add_parser("invent-list")
     p.add_argument("model")
     p.add_argument("--groups", default="")
@@ -833,6 +1128,16 @@ def main():
         rows = batch_list(load(a.model), [x for x in a.groups.split(",") if x], [x for x in a.kinds.split(",") if x])
         for r in rows:
             print("\t".join(str(r[k] or "-") for k in ("path", "group", "kind", "size")))
+    elif a.cmd == "check":
+        found = check(load(a.model), a.base, a.epochs)
+        if a.json:
+            print(json.dumps(found, indent=1))
+        else:
+            for f in found:
+                print(
+                    f"[{f['level']:7}] {f['topic']}: {f['text']}" + (f"\n          -> {f['fix']}" if f["fix"] else "")
+                )
+        return 1 if any(f["level"] == "problem" for f in found) else 0
     elif a.cmd == "invent-list":
         rows = invent_list(load(a.model), [x for x in a.groups.split(",") if x], [x for x in a.kinds.split(",") if x])
         for r in rows:

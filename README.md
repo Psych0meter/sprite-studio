@@ -14,8 +14,11 @@ web app and a set of command-line tools.
   classes), each with the words that describe it; sprites are sorted into
   them by file name pattern or by hand. Template sets give ready-made
   starting points; models export and import as files.
+- **Check**: each model has a check that names what would hold back its
+  sprites (pixels too small for the base model, too long a training, variants
+  of one design, captions that say nothing) and what to do about it.
 - **Training**: training sets built from the model (captions, a whole-number
-  pixel grid per kind, optional relighting of sprites lit from below), SD 1.5
+  pixel grid per kind, variants of one design and crowded kinds seen less often, optional relighting of sprites lit from below), SD 1.5
   or SDXL, live progress and preview grids per epoch (rendered afterwards through
   ComfyUI when the card cannot do it while training), one click to install the
   epoch you prefer.
@@ -90,7 +93,7 @@ in the `PATH` of the installation's user):
 
 | Script | What it does |
 |---|---|
-| `pxmodel.py` | the models: sprites, captions, training sets, prompts, batch lists |
+| `pxmodel.py` | the models: sprites, captions, training sets, prompts, batch lists, the model check |
 | `train_lora.sh` | `setup`, `dataset`, `train`, `install` a model's LoRA (`CATEGORY=<model>`) |
 | `pxpreviews.sh` | the preview images a training run is missing, rendered through ComfyUI |
 | `pxmake.sh` | one generation: prompt, ComfyUI render, clean-up into sprites |

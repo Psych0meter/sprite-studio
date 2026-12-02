@@ -1736,7 +1736,7 @@ routes.train = async (main, parts) => {
     const ds = info.dataset;
     const s1 = h("div", { class: "panel" },
       h("div", { class: "panel-head" }, h("div", { class: "step-head" }, h("span", { class: "n" + (ds.exists ? " done" : "") }, "1"), h("h2", {}, "Training set")),
-        ds.exists ? h("span", { class: "muted small" }, `${ds.count} images × ${ds.repeats} repeats = ${ds.count * ds.repeats} steps per epoch, built ${ago(ds.mtime)}`) : null),
+        ds.exists ? h("span", { class: "muted small" }, `${ds.count} images, ${ds.steps} steps per epoch${Number.isInteger(ds.repeats) ? ` (each seen ${ds.repeats} time${ds.repeats === 1 ? "" : "s"})` : " (balanced: variants and crowded kinds are seen less)"}, built ${ago(ds.mtime)}`) : null),
       h("p", { class: "muted small" }, `The model's ${c.sprites} sprites that are in an enabled group, each scaled onto the green background with a caption made from its group, kind, name and colours. `,
         h("a", { href: "#/models/" + cat }, `Groups: ${c.groups.filter((g) => g.enabled).map((g) => g.label).join(", ") || "none"}.`), " Change them in Models, then build again."),
       h("div", { class: "row" },
@@ -1772,9 +1772,21 @@ routes.train = async (main, parts) => {
       }
     }
     box.append(s1);
+    // The model's check, once per model and base: problems are worth knowing before hours of training.
+    const ck = `${cat}/${opts.model}`;
+    if (!draw.checks) draw.checks = {};
+    const showCheck = (r) => {
+      if (!r || !r.problems || !s1.isConnected) return;
+      s1.append(h("div", { class: "note bad", style: { marginTop: "12px" } },
+        `The model's check found ${r.problems} problem${r.problems === 1 ? "" : "s"} that would hold back this training: `,
+        r.findings.filter((f) => f.level === "problem").map((f) => f.topic).join(", "), ". ",
+        h("a", { href: `#/models/${cat}/check` }, "See the check")));
+    };
+    if (draw.checks[ck]) showCheck(draw.checks[ck]);
+    else api(`/models/${cat}/check?base=${opts.model}`).then((r) => { draw.checks[ck] = r; showCheck(r); }).catch(() => {});
 
     // 2. training
-    const stepsOf = () => (ds.exists ? ds.count * (Number(opts.repeats) || ds.repeats || 1) * (Number(opts.epochs) || (xl ? 8 : 12)) : 0);
+    const stepsOf = () => (ds.exists ? (Number(opts.repeats) ? ds.count * Number(opts.repeats) : ds.steps || ds.count) * (Number(opts.epochs) || (xl ? 8 : 12)) : 0);
     const estimate = h("span", { class: "muted small" }, trainEstimate(xl, stepsOf()));
     refreshEstimate = () => { estimate.textContent = trainEstimate(xl, stepsOf()); };
     const s2 = h("div", { class: "panel" },
@@ -2539,7 +2551,7 @@ async function modelEditor(main, mid, tab) {
   let d = await api("/models/" + mid);
   let m = JSON.parse(JSON.stringify(d.model));
   let dirty = false;
-  const tabs = [["sprites", "Sprites"], ["groups", "Groups and kinds"], ["previews", "Preview prompts"], ["settings", "Settings"]];
+  const tabs = [["sprites", "Sprites"], ["groups", "Groups and kinds"], ["previews", "Preview prompts"], ["settings", "Settings"], ["check", "Check"]];
   const headEl = h("div", {});
   const body = h("div", {});
   main.append(headEl, body);
@@ -2710,7 +2722,7 @@ async function modelEditor(main, mid, tab) {
           g.palette && !(S.palettes || []).some((p) => p.id === g.palette) ? h("option", { value: g.palette, selected: true }, g.palette + " (missing)") : null)),
         h("td", { class: "muted small" }, String(counts[g.id] || 0)),
         h("td", {}, iconBtn("x", "Remove this group", () => { m.groups.splice(i, 1); dirty = true; drawGroups(); }))))));
-    const kt = h("table", {}, h("thead", {}, h("tr", {}, ["Id", "Label", "Words in every caption", "Keywords", "Words to avoid", "Final size (px)", "Fill (%)", "Tile", "Keep edge (px)", "File name pattern", "Remaster distance", ""].map((t) => h("th", {}, t)))),
+    const kt = h("table", {}, h("thead", {}, h("tr", {}, ["Id", "Label", "Words in every caption", "Keywords", "Words to avoid", "Final size (px)", "Fill (%)", "Tile", "Keep edge (px)", "File name pattern", "Remaster distance", "Second pass", ""].map((t) => h("th", {}, t)))),
       h("tbody", {}, m.kinds.map((k, i) => h("tr", {},
         h("td", {}, cell(k, "id", { mono: true, w: "110px" })), h("td", {}, cell(k, "label", { w: "120px" })),
         h("td", {}, cell(k, "words", { w: "170px", ph: "small fighter" })), h("td", {}, cell(k, "keywords", { w: "170px", ph: "optional" })),
@@ -2719,6 +2731,7 @@ async function modelEditor(main, mid, tab) {
         h("td", {}, h("input", { type: "checkbox", checked: !!k.tile, title: "Opaque tiles (floors, walls) in full colour: no background removal, no colour limit, no outline", onchange: (e) => { k.tile = e.target.checked; dirty = true; } })),
         h("td", { title: "Tiles: a remaster keeps the original's outer pixels, so tiles that join still join (0: none, up to 64)" }, cell(k, "edge", { type: "number", w: "70px", ph: "0" })),
         h("td", {}, cell(k, "pattern", { mono: true, w: "150px", ph: "^small_" })), h("td", {}, cell(k, "denoise", { type: "number", w: "80px", step: 0.01, min: 0.3, max: 0.95 })),
+        h("td", {}, h("input", { type: "checkbox", checked: k.passes >= 2, title: "Render this kind a second time at twice the size, so its pixels are big enough to be drawn cleanly. For kinds above 64 px with SD 1.5 (see the Check tab). About four times slower per image.", onchange: (e) => { k.passes = e.target.checked ? 2 : 1; dirty = true; } })),
         h("td", {}, iconBtn("x", "Remove this kind", () => { m.kinds.splice(i, 1); dirty = true; drawGroups(); }))))));
     body.append(
       h("div", { class: "panel" }, h("div", { class: "panel-head" }, h("h2", {}, "Groups"),
@@ -2845,6 +2858,14 @@ async function modelEditor(main, mid, tab) {
           field("Size without a kind (px)", "size", null, { type: "number" }), field("Repeats", "repeats", "0: automatic (about 300 steps per epoch)", { type: "number" })),
         field("Words to avoid", "negative", "added to the generator's negative prompt and to the training previews, e.g. lit from below, shadows on top"),
         field("Fill for new sprites (%)", "fill", "50 to 100: how much of the canvas a new sprite's longest side takes (100: edge to edge; 90 leaves 3 px each side on 64 px). 0: as the LoRA draws it. A kind's own Fill overrides it; remasters keep the original's size", { type: "number" }),
+        h("div", { class: "inline-fields", style: { marginTop: "14px" } },
+          h("div", { class: "field" }, h("label", {}, "Symmetry of new designs"), h("select", { onchange: (e) => { m.mirror = e.target.value; dirty = true; } },
+            [["auto", "Automatic (like the model's sprites)"], ["left", "Always (mirror the left half)"], ["right", "Always (mirror the right half)"], ["none", "Never"]].map(([v, t]) => h("option", { value: v, selected: (m.mirror || "auto") === v }, t))),
+            h("div", { class: "hint" }, "A sprite generated from a description or a sketch is mirrored about its own middle. Remasters follow their original.")),
+          field("Colours kept", "colours", "the most colours a generated sprite keeps (2 to 256). 0: as many as the model's own sprites use", { type: "number" })),
+        h("div", { class: "field" }, h("label", { class: "row", style: { gap: "8px" } },
+          h("input", { type: "checkbox", checked: m.balance !== false, onchange: (e) => { m.balance = e.target.checked; dirty = true; } }), "Balance the training set"),
+          h("div", { class: "hint" }, "Variants of one design, and the kinds with the most sprites, are seen less often in training, so neither takes over. Build the training set again after changing it.")),
         field("Relight for training (0 to 100)", "relight", "sprites whose shading is lit from below get their edges relit from the top in the training set (50 to 70 works well); build the training set again and retrain", { type: "number" }),
         field("Batches leave out", "batch_skip", "a pattern of file names, e.g. two-state art: _(armored|vulnerable)$", { mono: true }),
         saveBar()),
@@ -2874,9 +2895,30 @@ async function modelEditor(main, mid, tab) {
           } }, "Delete this model")))));
   };
 
+  // ---- check: what stands between this model and good sprites (pxmodel.py check)
+  let checkBase = "sd15";
+  const drawCheck = async () => {
+    body.innerHTML = "";
+    const list = h("div", { class: "stack" }, h("p", { class: "muted" }, "Checking…"));
+    body.append(h("div", { class: "panel" },
+      h("div", { class: "panel-head" }, h("h2", {}, "Check"),
+        seg([{ id: "sd15", label: "SD 1.5" }, { id: "sdxl", label: "SDXL" }], checkBase, (v) => { checkBase = v; drawCheck(); })),
+      h("p", { class: "muted small" }, "What would hold back the sprites this model makes: how big its pixels are for the base model, how long it trains, variants of the same design, words, the sprites themselves. Nothing is changed. Unsaved edits are not counted: save first."),
+      list));
+    const r = await attempt(() => api(`/models/${mid}/check?base=${checkBase}`));
+    if (!r || tab !== "check") return;
+    const cls = { problem: "bad", advice: "warn", ok: "ok" };
+    const word = { problem: "Problem", advice: "Advice", ok: "Fine" };
+    list.replaceChildren(
+      h("p", {}, r.problems ? `${r.problems} problem${r.problems === 1 ? "" : "s"} to fix before training.` : "No problem found."),
+      ...r.findings.map((f) => h("div", { class: "note " + cls[f.level] },
+        h("strong", {}, `${word[f.level]} · ${f.topic}. `), f.text,
+        f.fix ? h("div", { style: { marginTop: "4px" } }, h("strong", {}, "What to do: "), f.fix) : null)));
+  };
+
   const draw = () => {
     drawHead();
-    ({ sprites: drawSprites, groups: drawGroups, previews: drawPreviews, settings: drawSettings }[tab] || drawSprites)();
+    ({ sprites: drawSprites, groups: drawGroups, previews: drawPreviews, settings: drawSettings, check: drawCheck }[tab] || drawSprites)();
   };
   const warn = (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
   window.addEventListener("beforeunload", warn);

@@ -10,11 +10,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Results**: each result shows when it was *created* and when it was *last edited*, and the list can be sorted by either (or by name), newest or oldest first. The choice is remembered in the browser. Results made before this version get the earliest date their folder shows (their job file or raw renders), noted once.
+- **Models**: a **Check** tab reads a model and its sprites and lists what would hold back its results, the worst first, each with what to do: sprite pixels too small for the base model (a 192 px kind gets 2 render pixels per sprite pixel at 512 px), a training far longer than a style needs, how many different designs the sprites really are, captions that say nothing, soft-edged or oversized sprites. The Train page says when it finds a problem. Also `pxmodel.py check <model>`.
+- **Training**: *Balance the training set* (a model's Settings, on by default). Variants of one design are seen less often (ten redraws of a ship count like about three sprites) and a kind with few designs is seen more often next to a crowded one, so neither takes over. `captions.csv` lists how often each image is seen. Build the training set again to use it.
+- **Generate**: *Symmetry of new designs* (a model's Settings). A sprite made from a description or a sketch is mirrored about its own middle, then centred, when the model's own sprites are symmetric (*Automatic*, the default), always, or never. Remasters still follow their original.
+- **Generate**: *Colours kept* (a model's Settings). By default a generated sprite keeps as many colours as the model's own sprites use instead of always 64: the extra shades of a render read as noise.
+- **Generate**: *Second pass* per kind (Groups and kinds). The kind is rendered a second time at twice the size, so a sprite above 64 px gets pixels big enough for SD 1.5 to draw cleanly. Off by default; about four times slower per image.
 
 ### Changed
 
 - **Generate**: the LoRA choice is a visible list under the model's buttons, like in Batch, instead of being tucked into *More settings*. Pick an installed LoRA (another epoch, another model's) for one generation without making it the one *in use*.
 - **Results**: the list is ordered by creation date by default. Editing, cleaning up again, recolouring or deleting a sprite used to move its result to the top of the list; it now only changes the *last edited* date.
+- **Models**: a new model's *Repeats* is 0 (automatic, about 300 steps per epoch) instead of 4, which made a model with hundreds of sprites train for far too long. Existing models keep their value; the Check tab says when it is too high.
+- **Clean-up**: a lone pixel is only smoothed away when it is a near shade of its surroundings. A pixel that stands out (a light, a rivet, a highlight) is a drawn detail and stays.
+
+### Fixed
+
+- **Clean-up**: sprites that fill their canvas (64, 128 or 256 px at 512 px) were often read half a pixel block off the grid the model drew on, which scrambled a quarter or more of their pixels into speckle and thickened their outlines. The grid search compared shifted grids on the wrong part of the render. Earlier results can be read again without a new render: *Clean up again* on a variant.
 
 ## [0.3.4] - 2026-11-10
 
