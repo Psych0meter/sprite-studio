@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
 ### Added
 
 - **Results**: each result shows when it was *created* and when it was *last edited*, and the list can be sorted by either (or by name), newest or oldest first. The choice is remembered in the browser. Results made before this version get the earliest date their folder shows (their job file or raw renders), noted once.
@@ -19,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Updates**: an update is locked while something is running that it would change under: the button is grey and the page says why, and unlocks by itself (the page looks again every 10 seconds). ComfyUI waits for renders (also those in ComfyUI's own queue, started outside Sprite Studio) and the GPU; sd-scripts for training and the GPU; Sprite Studio, which restarts, for every job. While an update runs, new jobs are refused instead of starting under it.
-- **Updates**: the installed version and the latest release are shown with their release dates (`Installed v0.3.4 (2026-11-10), latest release v0.3.5 (2026-12-05)`).
+- **Updates**: the installed version and the latest release are shown with their release dates (`Installed v0.3.4 (2026-11-10), latest release v0.4.0 (2026-12-02)`).
 - **Updates**: the release notes of an available version are shown formatted (headings, lists, bold, code, links) instead of as raw Markdown text, and up to 12 000 characters of them instead of 6 000.
 - **Generate**: the LoRA choice is a visible list under the model's buttons, like in Batch, instead of being tucked into *More settings*. Pick an installed LoRA (another epoch, another model's) for one generation without making it the one *in use*.
 - **Results**: the list is ordered by creation date by default. Editing, cleaning up again, recolouring or deleting a sprite used to move its result to the top of the list; it now only changes the *last edited* date.
@@ -310,7 +312,8 @@ repository: models, LoRAs, palettes, results and settings are kept.
 - `pxgen.sh` and `pxart.sh` (use `pxmake.sh`), and the one-off migration
   script `backup_old.sh`.
 
-[Unreleased]: https://github.com/Psych0meter/sprite-studio/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/Psych0meter/sprite-studio/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Psych0meter/sprite-studio/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/Psych0meter/sprite-studio/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/Psych0meter/sprite-studio/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/Psych0meter/sprite-studio/compare/v0.3.1...v0.3.2
