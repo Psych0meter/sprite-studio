@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Updates**: the release notes of an available version are shown formatted (headings, lists, bold, code, links) instead of as raw Markdown text, and up to 12 000 characters of them instead of 6 000.
 - **Generate**: the LoRA choice is a visible list under the model's buttons, like in Batch, instead of being tucked into *More settings*. Pick an installed LoRA (another epoch, another model's) for one generation without making it the one *in use*.
 - **Results**: the list is ordered by creation date by default. Editing, cleaning up again, recolouring or deleting a sprite used to move its result to the top of the list; it now only changes the *last edited* date.
 - **Models**: a new model's *Repeats* is 0 (automatic, about 300 steps per epoch) instead of 4, which made a model with hundreds of sprites train for far too long. Existing models keep their value; the Check tab says when it is too high.

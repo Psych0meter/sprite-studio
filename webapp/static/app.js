@@ -130,6 +130,24 @@ function ymd(t) {
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 }
 
+// Release notes and changelog text (Markdown) as elements: mdBlocks (markdown.js) reads it, the elements are built here,
+// so the text is never inserted as HTML.
+function mdInlineEls(list) {
+  return list.map((x) => x.t === "text" ? x.v : x.t === "b" ? h("strong", {}, mdInlineEls(x.c)) : x.t === "i" ? h("em", {}, mdInlineEls(x.c))
+    : x.t === "code" ? h("code", {}, x.v) : h("a", { href: x.href, target: "_blank", rel: "noopener noreferrer" }, mdInlineEls(x.c)));
+}
+function mdEls(blocks) {
+  return blocks.map((b) => {
+    if (b.t === "h") return h("h" + Math.min(6, b.n + 2), { class: "md-h" }, mdInlineEls(b.c));
+    if (b.t === "p") return h("p", {}, mdInlineEls(b.c));
+    if (b.t === "ul" || b.t === "ol") return h(b.t, {}, b.items.map((i) => h("li", {}, mdInlineEls(i.c), mdEls(i.sub))));
+    if (b.t === "code") return h("pre", { class: "mono" }, b.text);
+    if (b.t === "quote") return h("blockquote", {}, mdInlineEls(b.c));
+    return h("hr", {});
+  });
+}
+const markdown = (src) => h("div", { class: "md" }, mdEls(mdBlocks(src)));
+
 // "epoch 8, 2026-11-09": what tells one LoRA file from another in a list.
 function loraBrief(n) {
   const x = (S.catalog.loras || []).find((l) => l.name === n);
@@ -3436,7 +3454,7 @@ routes.updates = async (main) => {
       it.repo_url ? h("p", { class: "small" }, h("a", { href: it.repo_url, target: "_blank", rel: "noopener noreferrer" }, "GitHub page"),
         it.behind && it.release_url ? [" · ", h("a", { href: it.release_url, target: "_blank", rel: "noopener noreferrer" }, `Release ${it.latest}`)] : null) : null,
       it.behind && it.notes ? h("details", { class: "small", open: true }, h("summary", {}, `What's new in ${it.latest}`),
-        h("pre", { class: "mono", style: { whiteSpace: "pre-wrap", maxHeight: "260px", overflow: "auto", margin: "6px 0 10px" } }, it.notes)) : null,
+        h("div", { class: "md-box" }, markdown(it.notes))) : null,
       it.ok ? [
         h("p", { class: "small" }, `Installed ${it.current}`, `, latest release ${it.latest}`, h("span", { class: "muted mono" }, "  " + it.path)),
         it.dirty ? h("div", { class: "note warn" }, "Tracked files were edited here: update by hand (git stash, then update, then git stash pop), or the update refuses.") : null,

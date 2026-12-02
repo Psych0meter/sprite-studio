@@ -1618,7 +1618,7 @@ def release_links(remote: str, tag: str | None, want_notes: bool) -> dict:
                     headers={"Accept": "application/vnd.github+json", "User-Agent": "sprite-studio"},
                 )
                 with urllib.request.urlopen(req, timeout=8) as r:  # noqa: S310  (a fixed https host)
-                    notes = str(json.loads(r.read(200000)).get("body") or "")[:6000]
+                    notes = str(json.loads(r.read(200000)).get("body") or "")[:12000]
             except (OSError, ValueError):
                 pass
             _notes_cache[key] = {"notes": notes}
