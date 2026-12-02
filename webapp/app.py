@@ -3588,43 +3588,87 @@ async def api_results_delete(request: Request):
 RESERVED_RESULTS = ("uploads", "picked", "recoloured")
 
 
+def _remap_result_paths(moves: dict[str, str]) -> None:
+    """Points the stars, the running jobs' output and the gallery copies' source at files that moved
+    (`moves`: old path -> new path; a folder entry moves everything below it). Call with `_lock` held."""
+
+    def moved(p: str) -> str:
+        for a, b in moves.items():
+            if p == a or p.startswith(a + "/"):
+                return b + p[len(a) :]
+        return p
+
+    d = picks_load()
+    for picks in d["users"].values():
+        for k in [k for k in picks if moved(k) != k]:
+            picks[moved(k)] = picks.pop(k)
+    _save("picks.json", d)
+    for j in JOBS.jobs.values():
+        if j.get("out"):
+            j["out"] = moved(str(j["out"]))
+    JOBS.persist()
+    for m in gallery_metas():  # (the copy in the gallery remembers where it came from)
+        if m.get("source") and moved(str(m["source"])) != m["source"]:
+            m["source"] = moved(str(m["source"]))
+            _gallery_write(m["id"], m)
+
+
+def result_title(folder: Path) -> str:
+    """The result's own name: `name=` of its job file (what the list shows and what its sprites are called after)."""
+    try:
+        head = (folder / "job.txt").read_text(errors="replace").splitlines()[0]
+    except (OSError, IndexError):
+        return ""
+    return (re.match(r"name=(\S+)", head) or [None, ""])[1]
+
+
 @app.post("/api/results/rename")
 async def api_results_rename(request: Request):
-    """Renames a result folder ({"name": old, "to": new}). It keeps its id, owner and shares; its stars and the
-    gallery images saved from it follow."""
+    """Renames a result: its name (`"title"`: the `name=` of its job file and the start of its sprites' file names)
+    and/or its folder (`"to"`). {"name": folder, "title": new name, "to": new folder}; leave one out to keep it. The
+    result keeps its id, owner and shares; its stars and the gallery images saved from it follow."""
     b = await request.json()
     old = str(b.get("name") or "")
     root = setting_path("px_output")
     if not old or old.startswith(".") or old in RESERVED_RESULTS or "/" in old or not (root / old).is_dir():
         raise HTTPException(404, "no such result")
     need("result", old, True)
-    new = name_ok(b.get("to") or "")
+    src = root / old
+    title_old = result_title(src) if (src / "job.txt").exists() and not old.startswith(("batch-", "matrix-")) else ""
+    title = name_ok(b["title"]) if b.get("title") else title_old
+    if title != title_old and not title_old:
+        raise HTTPException(400, "only a single result has a name of its own: rename its folder instead")
+    new = name_ok(b.get("to") or old)
     if new.startswith(".") or new in RESERVED_RESULTS:
         raise HTTPException(400, "choose another name")
-    if new == old:
-        return {"renamed": old}
-    if (root / new).exists() or ACCOUNTS.entry("result", new):
+    if new == old and title == title_old:
+        return {"renamed": old, "title": title_old}
+    if new != old and ((root / new).exists() or ACCOUNTS.entry("result", new)):
         raise HTTPException(400, f"{new} exists already")
-    src, dst = root / old, root / new
+    mine = re.compile(re.escape(title_old) + r"_s\d+")  # (its sprites and their x4 copies, not the working files)
+    files = [f for f in sorted(src.glob("*.png")) if title != title_old and mine.match(f.name)]
+    if any((src / (title + f.name[len(title_old) :])).exists() for f in files):
+        raise HTTPException(400, f"sprites called {title}_... exist already in this result")
     if busy_with(lambda j: str(j.get("out") or "").startswith(str(src))):
         raise HTTPException(409, "a job is still writing to this result: rename it when the job is done")
     with _lock:
-        src.rename(dst)
-        d = picks_load()
-        for picks in d["users"].values():
-            for k in [k for k in picks if k == str(src) or k.startswith(str(src) + "/")]:
-                picks[str(dst) + k[len(str(src)) :]] = picks.pop(k)
-        _save("picks.json", d)
-        for j in JOBS.jobs.values():
-            if str(j.get("out") or "").startswith(str(src)):
-                j["out"] = str(dst) + j["out"][len(str(src)) :]
-        JOBS.persist()
-    for m in gallery_metas():  # (the copy in the gallery remembers where it came from)
-        if str(m.get("source", "")).startswith(str(src) + "/"):
-            m["source"] = str(dst) + m["source"][len(str(src)) :]
-            _gallery_write(m["id"], m)
-    ACCOUNTS.rename("result", old, new)
-    return {"renamed": new}
+        if title != title_old:
+            moves = {}
+            for f in files:
+                g = src / (title + f.name[len(title_old) :])
+                f.rename(g)
+                moves[str(f)] = str(g)
+            lines = (src / "job.txt").read_text(errors="replace").split("\n")
+            lines[0] = re.sub(r"^name=\S+", "name=" + title, lines[0])
+            (src / "job.txt").write_text("\n".join(lines))
+            _remap_result_paths(moves)
+        if new != old:
+            dst = root / new
+            src.rename(dst)
+            _remap_result_paths({str(src): str(dst)})
+    if new != old:
+        ACCOUNTS.rename("result", old, new)
+    return {"renamed": new, "title": title}
 
 
 def bin_owner_key(d: Path) -> str:

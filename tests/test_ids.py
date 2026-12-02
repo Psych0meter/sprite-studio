@@ -65,7 +65,8 @@ def test_a_result_can_be_renamed_and_its_links_follow(team, env):  # noqa: F811
     admin.post("/api/picks", json={"path": str(d / "red_small_1_s12.png"), "picked": True})
     uid = admin.module.ACCOUNTS.uid("result", d.name)
     assert admin.post("/api/results/rename", json={"name": d.name, "to": "better_name"}).json() == {
-        "renamed": "better_name"
+        "renamed": "better_name",
+        "title": "red_small_1",
     }
     new = Path(env["output"]) / "better_name"
     assert new.is_dir() and not d.exists()
@@ -76,6 +77,45 @@ def test_a_result_can_be_renamed_and_its_links_follow(team, env):  # noqa: F811
     make_result(env, "other")
     assert admin.post("/api/results/rename", json={"name": "better_name", "to": "other"}).status_code == 400
     assert admin.post("/api/results/rename", json={"name": "picked", "to": "x"}).status_code == 404
+
+
+def test_a_result_name_can_be_changed_with_its_sprites_and_links(team, env):  # noqa: F811
+    admin, ann, bob = team
+    lora_file(env)
+    d = make_result(env)
+    (d / "red_small_1_s12_x4.png").write_bytes((d / "red_small_1_s12.png").read_bytes())
+    (d / "init_mask.png").write_bytes(b"x")  # (a working file keeps its name)
+    gid = admin.post("/api/gallery", json={"path": str(d / "red_small_1_s11.png")}).json()["id"]
+    admin.post("/api/picks", json={"path": str(d / "red_small_1_s12.png"), "picked": True})
+    r = admin.post("/api/results/rename", json={"name": d.name, "title": "Fast Reds"})
+    assert r.json() == {"renamed": d.name, "title": "Fast_Reds"}  # (the folder stays)
+    assert sorted(f.name for f in d.glob("*.png")) == [
+        "Fast_Reds_s11.png",
+        "Fast_Reds_s12.png",
+        "Fast_Reds_s12_x4.png",
+        "init_mask.png",
+    ]
+    assert (d / "job.txt").read_text().startswith("name=Fast_Reds model=units")
+    assert list(admin.get("/api/picks").json()) == [str(d / "Fast_Reds_s12.png")]
+    assert admin.get(f"/api/gallery/{gid}").json()["source"] == str(d / "Fast_Reds_s11.png")
+    row = next(i for i in admin.get("/api/results").json() if i["path"] == str(d))
+    assert row["title"] == "Fast_Reds"
+    detail = admin.get("/api/results/detail", params={"path": str(d)}).json()
+    assert [v["name"] for v in detail["variants"]] == ["Fast_Reds_s11", "Fast_Reds_s12"]
+    # name and folder together
+    r = admin.post("/api/results/rename", json={"name": d.name, "title": "Quick", "to": "quick_folder"})
+    assert r.json() == {"renamed": "quick_folder", "title": "Quick"}
+    new = Path(env["output"]) / "quick_folder"
+    assert (new / "Quick_s11.png").is_file() and not d.exists()
+    assert list(admin.get("/api/picks").json()) == [str(new / "Quick_s12.png")]
+    assert admin.get(f"/api/gallery/{gid}").json()["source"] == str(new / "Quick_s11.png")
+    # the same name again changes nothing; a clash stops before anything moves
+    assert admin.post("/api/results/rename", json={"name": "quick_folder", "title": "Quick"}).status_code == 200
+    (new / "Other_s11.png").write_bytes(b"x")
+    assert admin.post("/api/results/rename", json={"name": "quick_folder", "title": "Other"}).status_code == 400
+    assert (new / "Quick_s11.png").is_file()
+    # a read-only user may not
+    assert ann.post("/api/results/rename", json={"name": "quick_folder", "title": "Mine"}).status_code in (403, 404)
 
 
 def test_a_palette_can_be_renamed_and_its_groups_follow(team, env):  # noqa: F811

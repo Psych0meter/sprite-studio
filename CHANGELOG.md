@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Results**: **Rename** now changes the result's *name*, not only its folder. The name shown in the list changes, and the sprites inside are renamed after it (`red_small_s12.png` becomes `new_name_s12.png`). Its stars and the gallery images saved from it follow. The folder can be renamed in the same dialog, or left as it is.
+
 ## [0.4.1] - 2026-12-02
 
 ### Fixed
