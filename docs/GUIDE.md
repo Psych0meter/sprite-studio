@@ -277,7 +277,10 @@ Model, group, kind, then where to start:
 - **My sketch**: a rough silhouette in flat colours on green; the LoRA
   details it. The best way to control the shape of something new.
 
-*More settings*: the LoRA and its strength, colours from another kind,
+The **LoRA** list sits under the model's buttons, as in Batch: the default is the
+epoch chosen with *Use* on the Train page, and any other installed LoRA (another epoch,
+another model's) can be picked for this generation only, without installing it as
+the model's. *More settings*: the LoRA's strength, colours from another kind,
 symmetry (mirror one half), green parts (keep a sprite's own greens), the
 fill, the palette, the results' name.
 

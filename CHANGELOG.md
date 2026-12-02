@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Generate**: the LoRA choice is a visible list under the model's buttons, like in Batch, instead of being tucked into *More settings*. Pick an installed LoRA (another epoch, another model's) for one generation without making it the one *in use*.
 - **Results**: the list is ordered by creation date by default. Editing, cleaning up again, recolouring or deleting a sprite used to move its result to the top of the list; it now only changes the *last edited* date.
 
 ## [0.3.4] - 2026-11-10

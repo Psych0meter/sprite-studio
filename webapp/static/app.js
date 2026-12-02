@@ -1138,6 +1138,9 @@ routes.generate = async (main, _parts, params) => {
         oninput: (e) => { f.colours = e.target.value; remember(); } }),
       h("div", { class: "hint" }, "Empty: read from the sprites. Or your own words: \"dark grey body, bright glowing green lights\".")));
 
+    form.append(h("div", { class: "field", style: { marginTop: "14px" } }, h("label", { for: "f-lora" }, "LoRA"),
+      h("select", { id: "f-lora", onchange: (e) => { f.lora = e.target.value; remember(); draw(); } }, loraOptions(m, f.lora)),
+      h("div", { class: "hint" }, "Default: the epoch chosen with Use on the Train page. Pick another installed LoRA (another epoch, another model's) to generate with it this time only.")));
     form.append(h("div", { class: "inline-fields", style: { marginTop: "14px" } },
       h("div", { class: "field" }, h("label", { for: "f-count" }, "Variants"), h("input", { id: "f-count", type: "number", min: 1, max: 32, value: f.count, oninput: (e) => { f.count = e.target.value; remember(); } })),
       h("div", { class: "field" }, h("label", { for: "f-size" }, "Size (px)"), h("input", { id: "f-size", type: "number", min: 8, max: 1024, step: 8, value: f.size, placeholder: (k && k.size) || m.size, oninput: (e) => { f.size = e.target.value; remember(); } })),
@@ -1145,8 +1148,6 @@ routes.generate = async (main, _parts, params) => {
 
     const adv = keepOpen("generate-more", h("details", { style: { marginTop: "16px" } }, h("summary", { class: "label", style: { cursor: "pointer" } }, "More settings")));
     adv.append(h("div", { class: "inline-fields", style: { marginTop: "12px" } },
-      h("div", { class: "field" }, h("label", { for: "f-lora" }, "LoRA"),
-        h("select", { id: "f-lora", onchange: (e) => { f.lora = e.target.value; remember(); draw(); } }, loraOptions(m, f.lora))),
       h("div", { class: "field" }, h("label", { for: "f-strength" }, "Strength"),
         h("input", { id: "f-strength", type: "number", min: 0, max: 1.6, step: 0.05, value: f.strength, oninput: (e) => { f.strength = e.target.value; remember(); } }))));
     adv.append(h("div", { class: "inline-fields", style: { marginTop: "14px" } },
