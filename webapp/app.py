@@ -464,6 +464,10 @@ class Jobs:
                 )
                 if running >= MAX_CPU_JOBS_PER_USER:
                     raise HTTPException(429, f"you already have {running} jobs running: try again in a moment")
+            if kind != "update" and any(
+                j["kind"] == "update" and j["status"] in ("running", "queued") for j in self.jobs.values()
+            ):
+                raise HTTPException(409, "an update is running: start this when it is done")
             if lane == "gpu" and len(self.queue) >= MAX_QUEUED:
                 raise HTTPException(
                     429, f"{MAX_QUEUED} jobs are already waiting: wait for some to finish or cancel some"
@@ -1742,6 +1746,51 @@ def check_studio_update() -> dict:
     return info
 
 
+UPDATE_TARGETS = {"Sprite Studio": "studio", "ComfyUI": "comfyui", "kohya sd-scripts": "sd-scripts"}
+COMFY_JOB_KINDS = {"generate", "batch", "matrix", "previews"}  # (render through ComfyUI)
+KOHYA_JOB_KINDS = {"train", "setup", "dataset"}  # (use the sd-scripts checkout)
+
+
+def comfy_queue_busy() -> int:
+    """Renders running or waiting in ComfyUI's own queue, those started outside this app too (0 when it does not answer)."""
+    try:
+        with urllib.request.urlopen(settings()["comfy_url"] + "/queue", timeout=2) as r:
+            q = json.loads(r.read(1000000))
+        return len(q.get("queue_running") or []) + len(q.get("queue_pending") or [])
+    except (OSError, ValueError, urllib.error.URLError, AttributeError):
+        return 0
+
+
+def update_blockers(target: str, active: list[dict], comfy_busy: int = 0) -> list[str]:
+    """Why an update must wait (empty: it can go ahead). `active` are the running and queued jobs. A new version must
+    not replace code or packages under work that is using them: ComfyUI waits for every render (the app's own and
+    anything in ComfyUI's queue) and for the GPU, kohya sd-scripts for training and the GPU, Sprite Studio (which
+    restarts) for every job."""
+    out: list[str] = []
+    running = [j for j in active if j.get("kind") == "update"]
+    if running:
+        out.append(f"another update is running ({running[0].get('title', 'update')})")
+    others = [j for j in active if j.get("kind") != "update"]
+    if target in ("studio", "studio-rollback"):
+        if others:
+            out.append(f"Sprite Studio restarts after its update: {len(others)} job(s) running or waiting")
+        return out
+    gpu = [j for j in others if j.get("lane") == "gpu"]
+    if gpu:
+        out.append(f"a job is using the GPU ({gpu[0].get('title', 'a job')})")
+    if target == "comfyui":
+        uses = [j for j in others if j.get("kind") in COMFY_JOB_KINDS and j not in gpu]
+        if uses:
+            out.append(f"a job renders through ComfyUI ({uses[0].get('title', 'a job')})")
+        if comfy_busy:
+            out.append(f"ComfyUI is busy: {comfy_busy} render(s) running or waiting in its own queue")
+    elif target == "sd-scripts":
+        uses = [j for j in others if j.get("kind") in KOHYA_JOB_KINDS and j not in gpu]
+        if uses:
+            out.append(f"a training job is running ({uses[0].get('title', 'a job')})")
+    return out
+
+
 def restart_self(delay: float = 3.0) -> None:
     """Starts this program again in place (same process id, so systemd keeps watching it) after a short delay."""
 
@@ -1810,28 +1859,30 @@ def api_updates(force: int = 0):
             ]
             c["at"] = time.time()
         items = [{**i, **studio_state()} if i.get("studio") else i for i in c["data"]]  # (pending / last stay fresh)
-        return {"checked": c["at"], "items": items}
+    with _lock:
+        active = [j for j in JOBS.jobs.values() if j["status"] in ("running", "queued")]
+    comfy_busy = comfy_queue_busy()  # (the locks are looked at every time: they come and go)
+    items = [{**i, "blocked": update_blockers(UPDATE_TARGETS.get(i["name"], ""), active, comfy_busy)} for i in items]
+    return {"checked": c["at"], "items": items}
 
 
 @app.post("/api/updates/apply")
 async def api_updates_apply(request: Request):
     """Updates ComfyUI, kohya sd-scripts or Sprite Studio to their latest released version (scripts/pxupdate.py), as a
-    job; a failed check puts the previous version back. Refused while a job uses the GPU, because the code and
-    packages would change under it; Sprite Studio itself waits for every job to end and then restarts. Target
+    job; a failed check puts the previous version back. Refused (409) while something is using what it changes
+    (update_blockers: the GPU, ComfyUI's own queue, training; Sprite Studio itself, which restarts, waits for every
+    job to end). While an update runs, JOBS.submit refuses new jobs. Target
     "studio-rollback" puts the safety copy of the previous Sprite Studio version back."""
     b = await request.json()
     target = b.get("target")
     if target not in ("comfyui", "sd-scripts", "studio", "studio-rollback"):
         raise HTTPException(400, "choose comfyui, sd-scripts or studio")
-    own = target in ("studio", "studio-rollback")
+    comfy_busy = comfy_queue_busy() if target == "comfyui" else 0
     with _lock:
         active = [j for j in JOBS.jobs.values() if j["status"] in ("running", "queued")]
-        if own and active:
-            raise HTTPException(409, "Sprite Studio restarts after its update: wait until no job is running")
-        if any(j["lane"] == "gpu" for j in active):
-            raise HTTPException(409, "a job is using the GPU: update when the queue is empty")
-        if any(j["kind"] == "update" for j in active):
-            raise HTTPException(409, "an update is running already")
+        blockers = update_blockers(target, active, comfy_busy)
+        if blockers:
+            raise HTTPException(409, "not now: " + "; ".join(blockers) + ". Update when nothing is running.")
     _updates_cache["at"] = 0.0  # (the next check looks again)
     title = {
         "comfyui": "Update ComfyUI",

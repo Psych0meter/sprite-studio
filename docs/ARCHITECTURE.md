@@ -245,8 +245,18 @@ The stored `previews` list is unchanged (`"prompt --n words to avoid"`).
   release body, kept to 12 000 characters); 0 when unknown.
   `POST /api/updates/apply` (`{"target": "comfyui"|"sd-scripts"|"studio"|
   "studio-rollback"}`, administrators only) submits a CPU-lane `update` job
-  running `scripts/pxupdate.py <target>`; 409 while a GPU job or another
-  update runs (for `studio`, while any job runs).
+  running `scripts/pxupdate.py <target>`. What an update waits for is
+  `update_blockers(target, active_jobs, comfy_busy)`, one list of reasons used
+  by both the page and this route (409 with the reasons): any GPU-lane job or
+  another update (all targets); for `comfyui` also a job that renders through
+  ComfyUI (`generate`, `batch`, `matrix`, `previews`) and anything in ComfyUI's
+  own queue (`GET <comfy_url>/queue`, so renders started outside this app
+  count); for `sd-scripts` a `train`, `setup` or `dataset` job; for `studio`
+  and `studio-rollback` any job at all (it restarts). `GET /api/updates` adds
+  the list as `blocked` to every item on each call (the version check itself
+  stays cached), and the page asks again every 10 s. In the other direction,
+  `JOBS.submit` refuses (409) any new job while an `update` job is queued or
+  running, so nothing starts under an update.
   - **ComfyUI, sd-scripts** (`git_target`): refuses modified tracked files,
     saves `pip freeze` to `<state>/update/<target>-freeze.txt`, checks out the
     release tag (detached), installs `requirements.txt`, then checks the result

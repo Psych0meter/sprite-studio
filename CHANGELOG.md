@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Updates**: an update is locked while something is running that it would change under: the button is grey and the page says why, and unlocks by itself (the page looks again every 10 seconds). ComfyUI waits for renders (also those in ComfyUI's own queue, started outside Sprite Studio) and the GPU; sd-scripts for training and the GPU; Sprite Studio, which restarts, for every job. While an update runs, new jobs are refused instead of starting under it.
 - **Updates**: the installed version and the latest release are shown with their release dates (`Installed v0.3.4 (2026-11-10), latest release v0.3.5 (2026-12-05)`).
 - **Updates**: the release notes of an available version are shown formatted (headings, lists, bold, code, links) instead of as raw Markdown text, and up to 12 000 characters of them instead of 6 000.
 - **Generate**: the LoRA choice is a visible list under the model's buttons, like in Batch, instead of being tucked into *More settings*. Pick an installed LoRA (another epoch, another model's) for one generation without making it the one *in use*.

@@ -3450,6 +3450,8 @@ routes.updates = async (main) => {
       h("div", { class: "panel-head" }, h("h2", {}, it.name),
         it.ok ? (it.behind ? h("span", { class: "tag amber" }, `${it.latest} available`) : h("span", { class: "tag ok" }, "up to date")) : h("span", { class: "tag bad" }, "cannot check")),
       it.studio ? studioNotes(it) : null,
+      it.blocked && it.blocked.length ? h("div", { class: "note warn", role: "status" }, h("b", {}, "Locked for now: "),
+        it.blocked.join("; "), ". The update unlocks by itself when nothing is running (this page looks again every 10 seconds).") : null,
       it.backups_bytes ? h("p", { class: "small muted" }, `Kept previous versions: ${fmtBytes(it.backups_bytes)}`) : null,
       it.repo_url ? h("p", { class: "small" }, h("a", { href: it.repo_url, target: "_blank", rel: "noopener noreferrer" }, "GitHub page"),
         it.behind && it.release_url ? [" · ", h("a", { href: it.release_url, target: "_blank", rel: "noopener noreferrer" }, `Release ${it.latest}`)] : null) : null,
@@ -3459,12 +3461,14 @@ routes.updates = async (main) => {
         h("p", { class: "small" }, `Installed ${it.current}`, it.current_date ? ` (${ymd(it.current_date)})` : "",
           `, latest release ${it.latest}`, it.latest_date ? ` (${ymd(it.latest_date)})` : "", h("span", { class: "muted mono" }, "  " + it.path)),
         it.dirty ? h("div", { class: "note warn" }, "Tracked files were edited here: update by hand (git stash, then update, then git stash pop), or the update refuses.") : null,
-        it.behind ? h("button", { class: "btn primary", type: "button", disabled: it.dirty, onclick: () => start(targets[it.name],
+        it.behind ? h("button", { class: "btn primary", type: "button", disabled: it.dirty || (it.blocked && it.blocked.length > 0),
+          title: it.blocked && it.blocked.length ? "Locked: " + it.blocked.join("; ") : "", onclick: () => start(targets[it.name],
           it.studio ? `Update Sprite Studio from ${it.current} to ${it.latest}? No job may be running. The page restarts by itself in a few seconds; if the new version does not start or answer, the previous one is put back automatically.`
             : `Update ${it.name} from ${it.current} to ${it.latest}?${it.name === "ComfyUI" ? " ComfyUI restarts at the end." : " No training should be running."} If its check fails, the previous version is put back. It runs as a job: you can follow it in Jobs.`,
           "Update " + it.name, "Update") }, "Update now") : null,
       ] : h("p", { class: "muted small" }, it.error || "unknown error"),
-      it.studio && it.can_roll_back ? h("div", { class: "row", style: { marginTop: "8px" } }, h("button", { class: "btn ghost sm", type: "button", onclick: () => start("studio-rollback",
+      it.studio && it.can_roll_back ? h("div", { class: "row", style: { marginTop: "8px" } }, h("button", { class: "btn ghost sm", type: "button", disabled: it.blocked && it.blocked.length > 0,
+        title: it.blocked && it.blocked.length ? "Locked: " + it.blocked.join("; ") : "", onclick: () => start("studio-rollback",
         "Put the previous Sprite Studio version back (the copy kept before the last update)? The page restarts by itself.", "Go back", "Go back") }, "Go back to the previous version")) : null)) : []));
   };
   const check = async (force) => {
@@ -3474,6 +3478,17 @@ routes.updates = async (main) => {
   };
   $("#recheck").addEventListener("click", () => check(true));
   await check(true);
+  // The locks come and go with the jobs: the page looks again every 10 s (the check of the versions is reused, not redone).
+  const live = autoRefresh({
+    host: box,
+    first: false,
+    fetch: () => api("/updates"),
+    every: () => 10000,
+    signature: (d) => JSON.stringify(d.items.map((i) => [i.name, i.blocked, i.pending, i.behind])),
+    rebuild: (d) => { if (!checking) { data = d; draw(); } },
+  });
+  live.adopt(data || { items: [] });
+  onLeave(live.stop);
 };
 
 setTray(S.tray);

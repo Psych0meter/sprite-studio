@@ -512,3 +512,69 @@ def test_the_installed_release_date_is_read_from_the_changelog(tmp_path):
     assert webapp.changelog_date(tmp_path, "0.3.0") == 0.0  # not in the file
     assert webapp.changelog_date(tmp_path / "none", "0.3.4") == 0.0
     assert webapp._iso_time("2026-12-05T10:00:00Z") > 1e9 and webapp._iso_time("soon") == 0.0
+
+
+def _job(kind, lane, status="running", title="a job"):
+    return {"kind": kind, "lane": lane, "status": status, "title": title}
+
+
+def test_an_update_waits_for_what_it_would_change_under():
+    import app as webapp
+
+    block = webapp.update_blockers
+    assert block("comfyui", []) == [] and block("sd-scripts", []) == [] and block("studio", []) == []
+    cpu_batch = _job("batch", "cpu", "queued", "Batch units")
+    gpu_gen = _job("generate", "gpu", "running", "Generate red_1")
+    train = _job("train", "gpu", "running", "Train units")
+    dataset = _job("dataset", "cpu", "running", "Dataset units")
+    assert "GPU" in block("comfyui", [gpu_gen])[0] and "GPU" in block("sd-scripts", [train])[0]
+    assert any("renders through ComfyUI" in r for r in block("comfyui", [cpu_batch]))
+    assert block("sd-scripts", [cpu_batch]) == []  # (a batch does not use the training scripts)
+    assert any("training" in r for r in block("sd-scripts", [dataset]))
+    assert block("comfyui", [dataset]) == []
+    assert any("own queue" in r for r in block("comfyui", [], comfy_busy=2))  # (a render started in ComfyUI itself)
+    assert block("sd-scripts", [], comfy_busy=2) == []
+    assert any("restarts" in r for r in block("studio", [dataset]))  # (Sprite Studio waits for every job)
+    assert any("restarts" in r for r in block("studio-rollback", [gpu_gen]))
+    upd = _job("update", "cpu", "running", "Update ComfyUI")
+    for target in ("comfyui", "sd-scripts", "studio"):
+        assert any("another update" in r for r in block(target, [upd]))
+
+
+def test_the_update_page_and_route_are_locked_while_a_job_runs(client, monkeypatch):
+    import app as webapp
+
+    monkeypatch.setattr(webapp, "comfy_queue_busy", lambda: 0)
+    monkeypatch.setattr(webapp, "check_studio_update", lambda: {"name": "Sprite Studio", "ok": True, "studio": True})
+    monkeypatch.setattr(webapp, "check_repo_update", lambda name, repo: {"name": name, "ok": True})
+    with webapp._lock:
+        webapp.JOBS.jobs["g"] = {**_job("generate", "gpu"), "id": "g", "created": 1.0}
+    try:
+        items = {i["name"]: i for i in client.get("/api/updates?force=1").json()["items"]}
+        assert all(i["blocked"] for i in items.values())
+        r = client.post("/api/updates/apply", json={"target": "comfyui"})
+        assert r.status_code == 409 and "GPU" in r.json()["error"]
+        assert client.post("/api/updates/apply", json={"target": "studio"}).status_code == 409
+    finally:
+        webapp.JOBS.jobs.clear()
+    items = {i["name"]: i for i in client.get("/api/updates").json()["items"]}
+    assert all(i["blocked"] == [] for i in items.values())  # (the locks follow the jobs, the check is reused)
+    monkeypatch.setattr(webapp, "comfy_queue_busy", lambda: 3)
+    assert client.post("/api/updates/apply", json={"target": "comfyui"}).status_code == 409
+    assert "own queue" in client.post("/api/updates/apply", json={"target": "comfyui"}).json()["error"]
+
+
+def test_no_job_starts_while_an_update_runs(client):
+    import pytest
+    from fastapi import HTTPException
+
+    import app as webapp
+
+    with webapp._lock:
+        webapp.JOBS.jobs["u"] = {**_job("update", "cpu"), "id": "u", "created": 1.0}
+    try:
+        with pytest.raises(HTTPException) as e:
+            webapp.JOBS.submit("generate", "Generate x", ["true"])
+        assert e.value.status_code == 409 and "update is running" in e.value.detail
+    finally:
+        webapp.JOBS.jobs.clear()
