@@ -578,6 +578,34 @@ function pickDialog({ title, text, choices, multi = true, input = "", ok = "OK",
 const askText = (title, opts = {}) => dialog(Object.assign({ title, input: true }, opts));
 const askConfirm = (text, opts = {}) => dialog(Object.assign({ title: opts.title || "Are you sure?", text }, opts));
 
+// A dialog with several text fields ([{ key, label, value, hint }]): resolves to { key: text }, or null when cancelled.
+function askFields(title, fields, ok = "OK") {
+  return new Promise((resolve) => {
+    const layer = h("div", { class: "modal dialog-layer" });
+    const inputs = fields.map((f) => h("input", { type: "text", value: f.value || "", class: "dialog-input" }));
+    const done = (v) => { layer.remove(); document.removeEventListener("keydown", onKey, true); resolve(v); };
+    const submit = () => {
+      const out = {};
+      fields.forEach((f, i) => { out[f.key] = inputs[i].value.trim(); });
+      done(out);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); done(null); }
+      else if (e.key === "Enter" && inputs.includes(document.activeElement)) { e.preventDefault(); submit(); }
+    };
+    layer.append(h("div", { class: "modal-box dialog-box", role: "dialog", "aria-modal": "true" },
+      h("h2", {}, title),
+      ...fields.map((f, i) => h("div", { class: "field" }, h("label", {}, f.label), inputs[i], f.hint ? h("div", { class: "hint" }, f.hint) : null)),
+      h("div", { class: "row", style: { marginTop: "18px", justifyContent: "flex-end" } },
+        h("button", { class: "btn ghost", type: "button", onclick: () => done(null) }, "Cancel"),
+        h("button", { class: "btn primary", type: "button", onclick: submit }, ok))));
+    layer.addEventListener("click", (e) => { if (e.target === layer) done(null); });
+    document.addEventListener("keydown", onKey, true);
+    document.body.append(layer);
+    setTimeout(() => { inputs[0].focus(); inputs[0].select(); }, 0);
+  });
+}
+
 function closeModal() { $("#modal").hidden = true; $("#modal").innerHTML = ""; }
 $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#modal").hidden) closeModal(); });
@@ -1425,12 +1453,23 @@ routes.results = async (main, _parts, params) => {
     try { d = await api(detailUrl); } catch (e) { view.append(h("div", { class: "note bad" }, e.message)); return; }
     const body = h("div", {});
     const item = items.find((i) => i.path === d.path) || {};
-    const renameBtn = (path) => item.busy || item.path !== path || item.access === "read" ? null : h("button", { class: "btn sm ghost", title: "Give this result folder another name (its stars and gallery images follow)",
+    const renameBtn = (path) => item.busy || item.path !== path || item.access === "read" ? null : h("button", { class: "btn sm ghost",
+      title: item.type === "single" ? "Give this result another name (its sprites are renamed with it) and, if you like, another folder" : "Give this result folder another name (its stars and gallery images follow)",
       onclick: async () => {
         const cur = path.split("/").pop();
-        const to = await askText("Rename the result", { input: "New name", value: cur, ok: "Rename" });
-        if (!to || to === cur) return;
-        const r = await attempt(() => api("/results/rename", { body: { name: cur, to } }), "Renamed");
+        let body;
+        if (item.type === "single") {
+          const r = await askFields("Rename the result", [
+            { key: "title", label: "Name", value: item.title, hint: "Shown in the list; the sprites are called after it." },
+            { key: "to", label: "Folder", value: cur, hint: "Where it is kept. Leave it as it is to keep the folder." }], "Rename");
+          if (!r || !r.title || !r.to || (r.title === item.title && r.to === cur)) return;
+          body = { name: cur, title: r.title, to: r.to };
+        } else {
+          const to = await askText("Rename the result", { input: "New name", value: cur, ok: "Rename" });
+          if (!to || to === cur) return;
+          body = { name: cur, to };
+        }
+        const r = await attempt(() => api("/results/rename", { body }), "Renamed");
         if (!r) return;
         current = path.slice(0, path.length - cur.length) + r.renamed;
         history.replaceState(null, "", "#/results?path=" + encodeURIComponent(current));

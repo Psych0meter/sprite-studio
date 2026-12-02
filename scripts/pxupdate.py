@@ -97,12 +97,14 @@ def service_active(name: str) -> bool:
     return subprocess.run(["systemctl", "is-active", "--quiet", name]).returncode == 0
 
 
-def pip_install(venv: Path, *args: str) -> None:
+def pip_install(venv: Path, *args: str, cwd: Path | None = None) -> None:
+    """pip install in a project's environment. cwd: the project's folder, because a requirements file may name
+    paths relative to where pip runs (kohya's ends with `-e .`)."""
     pip = venv / "bin" / "pip"
     if not pip.exists():
         say(f"no environment at {venv}: skipped the Python packages")
         return
-    run([str(pip), "install", "-q", *args], timeout=1800)
+    run([str(pip), "install", "-q", *args], cwd=cwd, timeout=1800)
 
 
 def git_target(target: str) -> None:
@@ -134,13 +136,13 @@ def git_target(target: str) -> None:
         run(["git", "checkout", "--quiet", "--detach", tag], cwd=d)
         say(f"after:  {run(['git', 'describe', '--tags', '--always'], cwd=d)}")
         if (d / "requirements.txt").exists():
-            pip_install(venv, "-r", str(d / "requirements.txt"))
+            pip_install(venv, "-r", str(d / "requirements.txt"), cwd=d)
         healthy(target, d, venv, restart=was_up)
     except (UpdateError, subprocess.TimeoutExpired, OSError) as e:
         say(f"the update failed ({e}): going back to {back}")
         run(["git", "checkout", "--quiet", back], cwd=d, check=False)
         if freeze.exists() and freeze.read_text().strip():
-            run([str(pip), "install", "-q", "-r", str(freeze)], check=False, timeout=1800)
+            run([str(pip), "install", "-q", "-r", str(freeze)], cwd=d, check=False, timeout=1800)
         try:
             healthy(target, d, venv, restart=was_up)
             say("rolled back: the previous version works again")

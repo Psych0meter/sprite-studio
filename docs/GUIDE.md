@@ -461,9 +461,10 @@ so the pixel grid is a whole number (2 on SD 1.5, 4 on SDXL).
 Every run, batch and comparison of the output folder. Zoom (Fit, 1x to 8x),
 backdrop (checker, dark, floor, light), raw renders; star the variant to
 keep (*Export picks* copies them to `output/picked/`, named after the sprite
-they replace), compare side by side. **Rename** gives a result folder another name; its
-stars, owner, shares and the gallery images saved from it follow (not while a job is
-writing to it). **Delete** a result, one sprite of a
+they replace), compare side by side. **Rename** changes a result's *name* (what the list shows; its sprites are renamed after it,
+`new_name_s12.png`) and, if you want, its *folder*. Change one or both; the stars,
+owner, shares and the gallery images saved from it follow (not while a job is writing to it).
+A batch or a LoRA test has a folder name only. **Delete** a result, one sprite of a
 batch, its failed sprites, or every empty result: they go to the output
 folder's `.bin`, where *Undo last delete* puts them back until you *Empty
 bin*. **Train on picks…** copies the starred sprites into a new or existing

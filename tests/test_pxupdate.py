@@ -241,3 +241,20 @@ def test_the_package_install_does_not_depend_on_the_folder_the_update_started_in
     r = run(["studio"], studio, cwd=app / "scripts")
     assert r.returncode == 0, r.stderr
     assert (app / "VERSION").read_text().strip() == "1.1.0"
+
+
+def test_a_projects_requirements_are_installed_from_the_projects_folder(checkout, upstream):
+    """kohya's requirements.txt ends with `-e .`: pip resolves it against the folder it runs in, so that is the
+    checkout's, not the folder the update was started from."""
+    pip = checkout["home"] / "lora" / "venv" / "bin" / "pip"
+    pip.parent.mkdir(parents=True)
+    pip.write_text(f'#!/bin/sh\necho "$PWD|$*" >> "{checkout["home"]}/pip.log"\n')
+    pip.chmod(0o755)
+    commit(upstream, {"requirements.txt": "numpy\n-e .\n"}, "two", "v1.1.0")
+    elsewhere = checkout["home"] / "elsewhere"
+    elsewhere.mkdir()
+    r = run(["sd-scripts"], {**checkout, "PXUPDATE_HEALTH": "true"}, cwd=elsewhere)
+    assert r.returncode == 0, r.stderr
+    calls = (checkout["home"] / "pip.log").read_text().splitlines()
+    installs = [c for c in calls if "|install" in c and "requirements.txt" in c]
+    assert installs and all(c.split("|")[0] == str(checkout["dir"]) for c in installs)
