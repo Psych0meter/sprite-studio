@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Updates**: updating kohya sd-scripts to a release whose `requirements.txt` ends with `-e .` (v0.13 and later) failed and was rolled back ("does not appear to be a Python project"). The packages are now installed from the project's own folder, so paths in its requirements file resolve there. ComfyUI's update did the same and is fixed too.
+- **Updates**: updating kohya sd-scripts to v0.13.1 failed and was rolled back ("does not appear to be a Python project"): pip installed a path from the project's `requirements.txt` relative to Sprite Studio's own folder. The packages are now installed from the project's folder, so such paths resolve there. ComfyUI's update ran pip the same way and is fixed too.
 
 ## [0.4.0] - 2026-12-02
 
