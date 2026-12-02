@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-02
+
 ### Fixed
 
 - **Updates**: updating kohya sd-scripts to v0.13.1 failed and was rolled back ("does not appear to be a Python project"): pip installed a path from the project's `requirements.txt` relative to Sprite Studio's own folder. The packages are now installed from the project's folder, so such paths resolve there. ComfyUI's update ran pip the same way and is fixed too.
@@ -316,7 +318,8 @@ repository: models, LoRAs, palettes, results and settings are kept.
 - `pxgen.sh` and `pxart.sh` (use `pxmake.sh`), and the one-off migration
   script `backup_old.sh`.
 
-[Unreleased]: https://github.com/Psych0meter/sprite-studio/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Psych0meter/sprite-studio/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/Psych0meter/sprite-studio/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Psych0meter/sprite-studio/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/Psych0meter/sprite-studio/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/Psych0meter/sprite-studio/compare/v0.3.2...v0.3.3
