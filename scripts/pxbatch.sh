@@ -32,7 +32,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PX_OUTPUT="${PX_OUTPUT:-${SG_DATA:-$HOME/sprites}/output}"
 export PX_OUTPUT
 
-model="" groups="" kinds="" count=2 tag="$(date +%Y%m%d)" dry=0 extra=() invent=0 ideas=""
+model="" groups="" kinds="" count=2 tag="$(date +%Y%m%d)" dry=0 extra=() invent=0 ideas="" batch_size=""
 idea_list=()
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -47,6 +47,7 @@ while [ $# -gt 0 ]; do
 	--denoise) extra+=(--denoise "$2"); shift 2 ;;
 	--palette) extra+=(--palette "$2"); shift 2 ;;
 	--fill) extra+=(--fill "$2"); shift 2 ;;
+	--size) batch_size="$2"; shift 2 ;;
 	-h | --help) sed -n '2,29p' "$0"; exit 0 ;;
 	*) echo "unknown option: $1" >&2; exit 2 ;;
 	esac
@@ -66,8 +67,9 @@ else
 fi
 [ "$dry" = 1 ] || mkdir -p "$batch"
 
-while IFS=$'\t' read -r path group kind size num; do
+while IFS=$'\t' read -r path group kind item_size num; do
 	[ -n "$path" ] || continue
+	size="${batch_size:-$item_size}"
 	[ "$kind" = - ] && kind=""
 	class="${kind:-$group}"
 	if [ "$path" = - ]; then

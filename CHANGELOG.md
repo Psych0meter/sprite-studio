@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-04
+
+### Added
+
+- **Batch**: an *Output size (px)* setting lets you force every sprite in a batch, whether remastered or newly generated, to the same square size. Choose a multiple of 8 from 8 to 1024, or leave it empty to use the size configured for each kind.
+- **Batch**: when a kind has no size configured, remastering now uses the model's default size instead of rounding the source sprite's largest dimension up to the next multiple of 8.
+
 ## [0.4.1] - 2026-12-02
 
 ### Added

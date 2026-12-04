@@ -838,7 +838,7 @@ def batch_list(m, groups=None, kinds=None):
         if kinds and s["kind"] not in kinds:
             continue
         k = next((k for k in m["kinds"] if k["id"] == s["kind"]), None)
-        size = int(k["size"]) if k and k.get("size") else -(-max(s["w"], s["h"]) // 8) * 8
+        size = int(k["size"]) if k and k.get("size") else int(m["size"])
         out.append(
             {
                 "name": s["name"],
