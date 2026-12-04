@@ -2039,7 +2039,7 @@ function lossChart(points) {
 
 routes.batch = async (main) => {
   await loadCatalog();
-  const b = Object.assign({ model: "", groups: [], kinds: [], count: 2, tag: "", denoise: "", lora: "", palette: "", mode: "remaster", invent: 4, ideas: "" }, store.get("batch2", {}));
+  const b = Object.assign({ model: "", groups: [], kinds: [], count: 2, tag: "", denoise: "", lora: "", palette: "", mode: "remaster", invent: 4, ideas: "", size: "" }, store.get("batch2", {}));
   await loadPalettes();
   if (b.palette && b.palette !== "none" && !S.palettes.some((p) => p.id === b.palette)) b.palette = "";
   const keep = () => store.set("batch2", b);
@@ -2096,6 +2096,10 @@ routes.batch = async (main) => {
           oninput: (e) => { b.fill = e.target.value; keep(); } }),
         h("div", { class: "hint" }, b.mode === "invent" ? "How much of the canvas each new sprite's longest side takes (50 to 100). Empty: each kind's Fill (Models)."
           : "Empty: every remaster keeps its original's size. A value refits every remaster to it (their drawn size changes).")),
+      h("div", { class: "field", style: { marginTop: "14px" } }, h("label", { for: "b-size" }, "Output size (px)"),
+        h("input", { id: "b-size", type: "number", min: 8, max: 1024, step: 8, value: b.size || "", placeholder: "Each kind's / model's size",
+          oninput: (e) => { b.size = e.target.value; keep(); } }),
+        h("div", { class: "hint" }, "Empty: use each kind's configured size, or the model's default. Set a multiple of 8 to force every batch output to that square size.")),
       h("div", { class: "field", style: { marginTop: "14px" } }, h("label", { for: "b-pal" }, "Palette"),
         h("select", { id: "b-pal", onchange: (e) => { b.palette = e.target.value; keep(); } },
           h("option", { value: "", selected: !b.palette }, "Each group's own" + (m.groups.some((x) => x.palette) ? ` (${m.groups.filter((x) => x.palette).map((x) => x.label + ": " + x.palette).join(", ")})` : " (none set)")),

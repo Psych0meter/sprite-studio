@@ -2341,6 +2341,11 @@ def batch_cmd(b: dict) -> list[str]:
         cmd += ["--palette", palette_ref(b["palette"])]
     if b.get("fill") not in (None, ""):
         cmd += ["--fill", str(fill_value(b["fill"]))]
+    if b.get("size") not in (None, ""):
+        size = body_get(b, "size", 48, int)
+        if size % 8 or not 8 <= size <= 1024:
+            raise HTTPException(400, "size: a multiple of 8, from 8 to 1024")
+        cmd += ["--size", str(size)]
     return cmd
 
 
