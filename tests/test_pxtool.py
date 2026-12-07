@@ -411,3 +411,30 @@ def test_fill_holes_takes_the_neighbours_colour_without_overflowing():
     img[2, 2] = 0  # a hole inside a bright block (the sum of its neighbours is far above 255)
     out = pxtool._fill_holes(img, np.array([[200.0, 210.0, 220.0], [20.0, 14.0, 30.0]]))
     assert tuple(out[2, 2]) == (200, 210, 220, 255)
+
+
+def _symmetric_sprite(wing):
+    arr = np.zeros((32, 32, 4), np.uint8)
+    arr[6:26, 10:22] = (80, 60, 90, 255)
+    arr[14:18, 14:18] = (220, 40, 40, 255)
+    if wing:
+        arr[8:14, 3:10] = (130, 90, 140, 255)
+        arr[8:14, 22:29] = (130, 90, 140, 255)
+    return Image.fromarray(arr, "RGBA")
+
+
+@pytest.mark.parametrize("mode", ["flow", "parts"])
+def test_symmetric_transitions_move_both_sides_alike(mode):
+    a, b = _symmetric_sprite(False), _symmetric_sprite(True)
+    r = pxtool.morph_frames(a, b, 5, mode=mode, symmetric=True)
+    for f in r["frames"]:
+        alpha = np.array(f)[..., 3] > 127
+        assert alpha.any() and (alpha != alpha[:, ::-1]).mean() < 0.03
+
+
+def test_the_axis_and_left_half_of_a_sprite():
+    arr = np.array(_symmetric_sprite(True))
+    ax = pxtool._axis(arr)
+    assert ax == 15.5  # an even width: between two columns
+    assert not (pxtool._left_half(arr, ax)[:, 16:, 3] > 0).any()
+    assert (pxtool._left_half(arr, ax)[:, :16, 3] == arr[:, :16, 3]).all()

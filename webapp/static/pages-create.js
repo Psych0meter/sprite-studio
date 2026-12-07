@@ -285,7 +285,7 @@ function readFile(file) {
 
 routes.transitions = async (main, _parts, params) => {
   const f = Object.assign({
-    model: "", from: "", to: "", frames: 6, ease: "inout", mode: "morph", follow: 0.3, pieces: 10, anchor: "center", size: "", fps: 10, loop: "loop",
+    model: "", from: "", to: "", frames: 6, ease: "inout", mode: "morph", follow: 0.3, pieces: 10, symmetric: false, anchor: "center", size: "", fps: 10, loop: "loop",
     name: "transition", refine: false, group: "", kind: "", extra: "", denoise: 0.35, seed: "", lora: "",
   }, store.get("trans", {}), { from: "", to: "" });
   if (params.get("model")) f.model = params.get("model");
@@ -386,6 +386,8 @@ routes.transitions = async (main, _parts, params) => {
     form.append(choose("Change", "mode", [{ id: "morph", label: "Morph the shape" }, { id: "flow", label: "Move the pixels" }, { id: "parts", label: "Move the parts" }, { id: "dissolve", label: "Dissolve" }],
       "Morph moves the outline from one shape to the other. Move the pixels slides every pixel from one sprite to the other. Move the parts cuts both sprites in pieces (an eye, a wing...) that move, grow or shrink as bodies, changing colour on the way. Dissolve cuts both shapes as they are."));
     if (f.mode === "parts") form.append(num("t-pieces", "Pieces per sprite", "pieces", 2, 24, 1, "More pieces: finer movement, but harder to match."));
+    if (f.mode === "flow" || f.mode === "parts") form.append(h("label", { class: "check mt-3" },
+      h("input", { type: "checkbox", checked: f.symmetric, onchange: (e) => { f.symmetric = e.target.checked; remember(); refreshPreview(); } }), "Keep it symmetric (plan the left half, mirror it)"));
     if (f.mode === "flow" || f.mode === "parts") form.append(num("t-follow", "Pieces follow colour (0 to 1)", "follow", 0, 1, 0.1, "Low: a pixel goes to the nearest place. High: a bright core finds the other sprite's bright core, even far away."));
     form.append(choose("Speed", "ease", [{ id: "inout", label: "Slow ends" }, { id: "linear", label: "Even" }, { id: "in", label: "Speeds up" }, { id: "out", label: "Slows down" }]));
     form.append(choose("Sprites sit", "anchor", [{ id: "center", label: "In the middle" }, { id: "bottom", label: "On the same line" }],

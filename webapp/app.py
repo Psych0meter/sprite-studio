@@ -2348,6 +2348,7 @@ def transition_options(b: dict) -> dict:
         "mode": b.get("mode") or "morph",
         "follow": body_get(b, "follow", 0.3, float),
         "pieces": body_get(b, "pieces", 10, int),
+        "symmetric": bool(b.get("symmetric")),
         "anchor": b.get("anchor") or "center",
         "fps": body_get(b, "fps", 10, int),
         "loop": b.get("loop") or "loop",
@@ -2383,7 +2384,16 @@ async def api_transitions_preview(request: Request):
     try:
         with Image.open(pa) as a, Image.open(pb) as c:
             r = pxtool.morph_frames(
-                a, c, o["frames"], o["ease"], o["mode"], o["anchor"], o["size"], o["follow"], o["pieces"]
+                a,
+                c,
+                o["frames"],
+                o["ease"],
+                o["mode"],
+                o["anchor"],
+                o["size"],
+                o["follow"],
+                o["pieces"],
+                o["symmetric"],
             )
     except (OSError, UnidentifiedImageError, ValueError) as e:
         raise HTTPException(400, str(e)) from e
@@ -2421,6 +2431,7 @@ async def api_transitions(request: Request):
         str(o["follow"]),
         "--pieces",
         str(o["pieces"]),
+        *(["--symmetric"] if o["symmetric"] else []),
         "--anchor",
         o["anchor"],
         "--fps",

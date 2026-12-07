@@ -649,7 +649,12 @@ def test_transitions_preview_and_job(client, env):
         assert client.post("/api/transitions/preview", json={**body, **bad}).status_code == 400
     assert client.post("/api/transitions/preview", json={**body, "from": "/etc/passwd"}).status_code in (400, 403, 404)
     assert client.post("/api/transitions/preview", json={**body, "mode": "flow", "follow": 0.5}).status_code == 200
-    assert client.post("/api/transitions/preview", json={**body, "mode": "parts", "pieces": 6}).status_code == 200
+    assert (
+        client.post(
+            "/api/transitions/preview", json={**body, "mode": "parts", "pieces": 6, "symmetric": True}
+        ).status_code
+        == 200
+    )
     j = client.post("/api/transitions", json={**body, "name": "walk"})
     assert j.status_code == 200, j.text
     job = j.json()

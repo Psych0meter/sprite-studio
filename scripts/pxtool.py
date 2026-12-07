@@ -7,7 +7,7 @@
                      [--max-colours 64] [--outline-style dark|selective] [--edge 0.5] [--no-outline] [--min-part 0.004] [--key-tol 70]
                      [--keep-green] [--no-tidy] [--keep-mask MASK --base SPRITE] [--legacy --margin 2]
   pxtool.py sheet    <out.png> <folder>... [--cell 160]
-  pxtool.py morph    <from.png> <to.png> <folder> [--frames 6] [--ease inout] [--mode morph|dissolve|flow|parts] [--follow 0.3] [--pieces 10] [--anchor center|bottom]
+  pxtool.py morph    <from.png> <to.png> <folder> [--frames 6] [--ease inout] [--mode morph|dissolve|flow|parts] [--follow 0.3] [--pieces 10] [--symmetric] [--anchor center|bottom]
   pxtool.py transition-build <folder> --name NAME [--fps 10] [--loop loop|pingpong|none]
   pxtool.py palette-extract | palette-apply | palette-autotune | palette-words | palette-export
 
@@ -1233,13 +1233,14 @@ def _neighbour_mean(points, values, k=10):
     return values[idx.reshape(len(points), -1)].mean(axis=1)
 
 
-def _flow_plan(pa, pb, side):
+def _flow_plan(pa, pb, side, centre=None):
     """How pixels travel, so that neighbours move together: the mean displacement of each pixel's neighbours (it
     shapes the middle of the path; the two ends stay exact), the sway of the path (a small arc, mirrored left
     and right so a symmetric sprite stays symmetric) and a start delay (what is near the middle goes first)."""
     d = pb - pa
     group = _neighbour_mean(pa, d)
-    centre = (pa.mean(axis=0) + pb.mean(axis=0)) / 2
+    if centre is None:
+        centre = (pa.mean(axis=0) + pb.mean(axis=0)) / 2
     r = (np.linalg.norm(pa - centre, axis=1) + np.linalg.norm(pb - centre, axis=1)) / 2
     r = _neighbour_mean(pa, r)
     delay = r / max(float(r.max()), 1e-9)
@@ -1271,9 +1272,51 @@ def _render_paths(A, B, side, n, ease, path, span=0.35, arc=0.12, smooth=0.8):
     return frames
 
 
-def _flow_frames(A, B, side, n, ease, follow):
-    pa, ca, pb, cb = flow_pairs(A, B, side, follow)
-    return _render_paths(A, B, side, n, ease, (pa, ca, pb, cb, *_flow_plan(pa, pb, side)[1:]))
+def _axis(arr):
+    """The column a sprite is symmetric about, if it is (the middle of its pixels)."""
+    xs = np.nonzero((arr[..., 3] > 127).any(axis=0))[0]
+    return (xs[0] + xs[-1]) / 2
+
+
+def _left_half(arr, ax):
+    out = arr.copy()
+    out[:, int(np.floor(ax)) + 1 :, 3] = 0  # the middle column (if there is one) stays
+    return out
+
+
+def _mirror_paths(path, ax):
+    """Adds the mirror image, about column ax, of every path: a pixel that goes left goes right the same way."""
+    pa, ca, pb, cb, group, sway, delay = path
+
+    def flip(v):
+        return np.stack([v[:, 0], 2 * ax - v[:, 1]], axis=1)
+
+    def flip_move(v):
+        return np.stack([v[:, 0], -v[:, 1]], axis=1)
+
+    mirrored = (flip(pa), ca, flip(pb), cb, flip_move(group), flip_move(sway), delay)
+    return tuple(np.concatenate([x, y]) for x, y in zip(path, mirrored, strict=True))
+
+
+def _paths(A, B, side, mode, follow, pieces, symmetric):
+    """The paths of the pixels for the flow and parts modes. `symmetric`: only the left half of each sprite is
+    planned, the right half is its mirror image, so both sides morph the same way."""
+    centre, ax = None, 0.0
+    if symmetric:
+        ax = (_axis(A) + _axis(B)) / 2
+        ys = [np.nonzero(m[..., 3] > 127)[0] for m in (A, B)]
+        centre = np.array([(ys[0].mean() + ys[1].mean()) / 2, ax])
+        A, B = _left_half(A, _axis(A)), _left_half(B, _axis(B))
+    if mode == "flow":
+        pa, ca, pb, cb = flow_pairs(A, B, side, follow)
+        path = (pa, ca, pb, cb, *_flow_plan(pa, pb, side, centre)[1:])
+    else:
+        path = parts_paths(A, B, side, pieces, follow, centre)
+    return _mirror_paths(path, ax) if symmetric else path
+
+
+def _flow_frames(A, B, side, n, ease, follow, symmetric=False):
+    return _render_paths(A, B, side, n, ease, _paths(A, B, side, "flow", follow, 10, symmetric))
 
 
 def segment_parts(arr, pieces=10, seed=0):
@@ -1348,13 +1391,14 @@ def part_links(PA, PB, side, follow=0.3):
     return links
 
 
-def parts_paths(A, B, side, pieces=10, follow=0.3):
+def parts_paths(A, B, side, pieces=10, follow=0.3, centre=None):
     """The paths of a transition by pieces: inside each linked pair of pieces the pixels are matched by where they
     sit in the piece (position from its centre, in units of its size), so a piece moves, grows or shrinks as one
     body; everything in a piece shares its group move (the move of its centre) and its start delay."""
     PA, PB = segment_parts(A, pieces), segment_parts(B, pieces)
     links = part_links(PA, PB, side, follow)
-    centre = (np.vstack([p["yx"] for p in PA]).mean(axis=0) + np.vstack([p["yx"] for p in PB]).mean(axis=0)) / 2
+    if centre is None:
+        centre = (np.vstack([p["yx"] for p in PA]).mean(axis=0) + np.vstack([p["yx"] for p in PB]).mean(axis=0)) / 2
     out = []
     for i, j in links:
         p, q = PA[i], PB[j]
@@ -1375,11 +1419,13 @@ def parts_paths(A, B, side, pieces=10, follow=0.3):
     return pa, ca, pb, cb, group, sway, delay / max(float(delay.max()), 1e-9)
 
 
-def _parts_frames(A, B, side, n, ease, follow, pieces):
-    return _render_paths(A, B, side, n, ease, parts_paths(A, B, side, pieces, follow), smooth=0.6)
+def _parts_frames(A, B, side, n, ease, follow, pieces, symmetric=False):
+    return _render_paths(A, B, side, n, ease, _paths(A, B, side, "parts", follow, pieces, symmetric), smooth=0.6)
 
 
-def morph_frames(a, b, n, ease="inout", mode="morph", anchor="center", side=None, follow=0.3, pieces=10):
+def morph_frames(
+    a, b, n, ease="inout", mode="morph", anchor="center", side=None, follow=0.3, pieces=10, symmetric=False
+):
     """The n frames between sprite `a` and sprite `b` (PIL images), plus both of them on the shared canvas:
     {"start": img, "frames": [img] * n, "end": img, "side": int}. The sprites are not scaled.
     `morph`: the silhouette moves from one shape to the other (signed distance fields) and every pixel takes the
@@ -1388,7 +1434,8 @@ def morph_frames(a, b, n, ease="inout", mode="morph", anchor="center", side=None
     each one from its place in `a` to its partner's in `b` (see flow_pairs; `follow`, 0 to 1, is how much partners
     are chosen by colour rather than by nearness), changing colour on the way. `parts`: both sprites are cut into
     `pieces` pieces (see segment_parts), the pieces are matched (part_links), and each moves, grows or shrinks as
-    one body into its partner."""
+    one body into its partner. With `symmetric`, flow and parts plan the left half of each sprite only and mirror
+    it, so both sides move alike (the two sprites are expected to be symmetric about their middle column)."""
     if mode not in MORPH_MODES:
         raise ValueError(f"mode: {', '.join(MORPH_MODES)}")
     if anchor not in ANCHORS:
@@ -1403,9 +1450,14 @@ def morph_frames(a, b, n, ease="inout", mode="morph", anchor="center", side=None
     if not 2 <= pieces <= 24:
         raise ValueError("pieces: 2 to 24")
     if mode == "flow":
-        return {"start": ca, "frames": _flow_frames(A, B, side, n, ease, follow), "end": cb, "side": side}
+        return {"start": ca, "frames": _flow_frames(A, B, side, n, ease, follow, symmetric), "end": cb, "side": side}
     if mode == "parts":
-        return {"start": ca, "frames": _parts_frames(A, B, side, n, ease, follow, pieces), "end": cb, "side": side}
+        return {
+            "start": ca,
+            "frames": _parts_frames(A, B, side, n, ease, follow, pieces, symmetric),
+            "end": cb,
+            "side": side,
+        }
     mA, mB = A[..., 3] > 127, B[..., 3] > 127
     colA, colB = _colour_field(A), _colour_field(B)
     sdA, sdB = (_sdf(mA), _sdf(mB)) if mode == "morph" else (None, None)
@@ -1537,6 +1589,7 @@ def main():
     mo.add_argument("--ease", choices=EASES, default="inout")
     mo.add_argument("--mode", choices=MORPH_MODES, default="morph")
     mo.add_argument("--follow", type=float, default=0.3, help="flow, parts: 0 pieces stay near, 1 follow colour")
+    mo.add_argument("--symmetric", action="store_true", help="flow, parts: plan the left half, mirror it")
     mo.add_argument("--pieces", type=int, default=10, help="parts: how many pieces each sprite is cut into")
     mo.add_argument("--anchor", choices=ANCHORS, default="center")
     mo.add_argument("--side", type=int, default=None, help="canvas size (default: the sprites' largest side, up to 8)")
@@ -1652,7 +1705,16 @@ def main():
     elif a.cmd == "morph":
         try:
             r = morph_frames(
-                Image.open(a.src), Image.open(a.dst_sprite), a.frames, a.ease, a.mode, a.anchor, a.side, a.follow
+                Image.open(a.src),
+                Image.open(a.dst_sprite),
+                a.frames,
+                a.ease,
+                a.mode,
+                a.anchor,
+                a.side,
+                a.follow,
+                a.pieces,
+                a.symmetric,
             )
         except ValueError as e:
             print(f"error: {e}", file=sys.stderr)
