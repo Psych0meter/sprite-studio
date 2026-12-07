@@ -53,7 +53,8 @@
 # pxcomfy.py's PX_COMFY_URL, PX_LORA (default <trigger>.safetensors),
 # PX_LORA_ID (the LoRA's stable id, written in job.txt), PX_LORA_STRENGTH,
 # PX_CKPT, PX_RES. A LoRA named *_xl.safetensors renders
-# at 1024 with the SDXL model.
+# at 1024 with the SDXL model; one that ends with another base's suffix
+# (_<id>, see pxbases.py list) renders with that base.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -139,9 +140,10 @@ tile="$(field tile)"
 [ "$tile" = 1 ] && [ -n "$start" ] && [ "$keep_edge" != 0 ] && post_opts+=(--keep-edge "$keep_edge")
 
 export PX_LORA="${PX_LORA:-$trigger.safetensors}"
-case "$PX_LORA" in
-*_xl.safetensors) PX_RES="${PX_RES:-1024}" PX_CKPT="${PX_CKPT:-sd_xl_base_1.0.safetensors}" ;;
-esac
+# The LoRA's name ends with its base's suffix (_xl, _<id>): that base's checkpoint and render size.
+if lora_base="$(python3 -W ignore "$HERE/pxbases.py" for-lora "$PX_LORA" 2>/dev/null)"; then
+	PX_CKPT="${PX_CKPT:-${lora_base% *}}" PX_RES="${PX_RES:-${lora_base##* }}"
+fi
 export PX_RES="${PX_RES:-512}"
 [ -z "${PX_CKPT:-}" ] || export PX_CKPT
 

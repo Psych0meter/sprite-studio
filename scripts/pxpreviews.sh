@@ -9,7 +9,7 @@
 #
 # Environment:
 #   CATEGORY      the model id (pxmodel.py list)                                   (required)
-#   MODEL         sd15 (default) or sdxl: which training's checkpoints
+#   MODEL         a base model's id (sd15 by default, sdxl, or one added on the Base models page): which training's checkpoints
 #   EPOCHS        "2,4,6": only these epochs (default: every checkpoint, the final file included)
 #   PROMPTS       render the first N preview prompts (default 2; 0 is none)
 #   FINAL_EPOCH   the epoch the final (unnumbered) file stands for, when it has no numbered twin
@@ -24,11 +24,10 @@ MODEL="${MODEL:-sd15}"
 HOME_DIR="${PX_LORA_HOME:-$HOME/lora}"
 COMFY="${COMFY:-$HOME/ComfyUI}"
 PX_COMFY_URL="${PX_COMFY_URL:-http://127.0.0.1:8188}"
-case "$MODEL" in
-sd15) RES=512 SUFFIX="" CKPT="" ;;
-sdxl) RES=1024 SUFFIX="_xl" CKPT="sd_xl_base_1.0.safetensors" ;;
-*) echo "unknown MODEL: $MODEL (sd15, sdxl)" >&2; exit 2 ;;
-esac
+base_env="$(python3 -W ignore "$HERE/pxbases.py" env "$MODEL")" || exit 2
+eval "$base_env"
+# shellcheck disable=SC2154  # set by the eval above
+RES="$BASE_RES" SUFFIX="$BASE_SUFFIX" CKPT="$BASE_FILE"
 py="$HOME_DIR/venv/bin/python"
 [ -x "$py" ] || py=python3
 model_py() { "$py" -W ignore "$HERE/pxmodel.py" "$@"; }

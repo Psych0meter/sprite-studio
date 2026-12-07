@@ -16,6 +16,7 @@ Only the Python standard library is needed.
 """
 
 import argparse
+import contextlib
 import json
 import mimetypes
 import os
@@ -106,6 +107,26 @@ def upload(server, path):
     with urllib.request.urlopen(req) as r:
         res = json.loads(r.read())
     return res["name"] if not res.get("subfolder") else res["subfolder"] + "/" + res["name"]
+
+
+def comfy_input_dir():
+    """ComfyUI's input folder on this machine (PX_COMFY_INPUT, else $COMFY/input), or None when it isn't here."""
+    d = os.environ.get("PX_COMFY_INPUT") or os.path.join(
+        os.environ.get("COMFY", os.path.expanduser("~/ComfyUI")), "input"
+    )
+    return d if os.path.isdir(d) else None
+
+
+def forget(names):
+    """Removes the images this run copied into ComfyUI's input folder (it never cleans them itself).
+    Silent when the folder isn't on this machine: the app's storage page clears the leftovers."""
+    d = comfy_input_dir()
+    if not d:
+        return
+    for n in names:
+        if n and os.path.basename(n).startswith("pxcomfy_"):
+            with contextlib.suppress(OSError):
+                os.remove(os.path.join(d, n))
 
 
 def workflow(a, seed, init_name=None, mask_name=None):
@@ -276,16 +297,19 @@ def main():
     init_name = upload(a.server, a.init) if a.init else None
     mask_name = upload(a.server, a.mask) if a.init and a.mask else None
     rng = random.Random()
-    for i in range(a.n):
-        seed = a.seed + i if a.seed is not None else rng.randrange(1, 2**31)
-        t = time.time()
-        img = render(a, seed, init_name, mask_name)
-        dst = os.path.join(a.out, f"comfy_s{seed}_sprite_.png")
-        download(a, img, dst)
-        secs = time.time() - t
-        with open(dst[:-4] + ".json", "w") as fh:  # the render time, read by the web app
-            json.dump({"seconds": round(secs, 1), "seed": seed}, fh)
-        print(f"   [{i + 1}/{a.n}] seed={seed}  {secs:.0f} s  ->  {dst}", flush=True)
+    try:
+        for i in range(a.n):
+            seed = a.seed + i if a.seed is not None else rng.randrange(1, 2**31)
+            t = time.time()
+            img = render(a, seed, init_name, mask_name)
+            dst = os.path.join(a.out, f"comfy_s{seed}_sprite_.png")
+            download(a, img, dst)
+            secs = time.time() - t
+            with open(dst[:-4] + ".json", "w") as fh:  # the render time, read by the web app
+                json.dump({"seconds": round(secs, 1), "seed": seed}, fh)
+            print(f"   [{i + 1}/{a.n}] seed={seed}  {secs:.0f} s  ->  {dst}", flush=True)
+    finally:
+        forget([init_name, mask_name])
     return 0
 
 

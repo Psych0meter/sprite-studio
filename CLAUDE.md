@@ -129,7 +129,7 @@ they show changes.
   `pxcomfy.py` stays standard-library only.
 - **Bash**: `set -euo pipefail` (or `-uo` where failures are handled),
   tabs, ShellCheck clean, a comment header that is also the `-h` help.
-- **JavaScript**: `app.js` (the page), `palette.js` (pure palette
+- **JavaScript**: `app.js` (helpers and router), `pages-*.js` (one file per group of pages, each defining `routes.<name>`), `main.js` (starts the page, loaded last), `palette.js` (pure palette
   arithmetic) and `markdown.js` (pure Markdown reading, for release notes:
   it returns a tree and the page builds elements, never HTML), no framework, no bundler, no CDN; elements
   through `h()`; in-app dialogs (`askText`, `askConfirm`), never the
