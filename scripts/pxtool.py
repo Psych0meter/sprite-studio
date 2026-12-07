@@ -7,7 +7,7 @@
                      [--max-colours 64] [--outline-style dark|selective] [--edge 0.5] [--no-outline] [--min-part 0.004] [--key-tol 70]
                      [--keep-green] [--no-tidy] [--keep-mask MASK --base SPRITE] [--legacy --margin 2]
   pxtool.py sheet    <out.png> <folder>... [--cell 160]
-  pxtool.py morph    <from.png> <to.png> <folder> [--frames 6] [--ease inout] [--mode morph|dissolve|flow] [--follow 0.3] [--anchor center|bottom]
+  pxtool.py morph    <from.png> <to.png> <folder> [--frames 6] [--ease inout] [--mode morph|dissolve|flow|parts] [--follow 0.3] [--pieces 10] [--anchor center|bottom]
   pxtool.py transition-build <folder> --name NAME [--fps 10] [--loop loop|pingpong|none]
   pxtool.py palette-extract | palette-apply | palette-autotune | palette-words | palette-export
 
@@ -1071,7 +1071,7 @@ def post(
 # ---------------------------------------------------------------- transitions: frames between two sprites
 
 EASES = ("linear", "in", "out", "inout")
-MORPH_MODES = ("morph", "dissolve", "flow")
+MORPH_MODES = ("morph", "dissolve", "flow", "parts")
 ANCHORS = ("center", "bottom")
 LOOPS = ("none", "loop", "pingpong")
 
@@ -1195,7 +1195,7 @@ def _fill_holes(img, palette, need=5):
     holes = ~mask & (cnt >= need)
     if not holes.any():
         return img
-    avg = np.stack([ndimage.convolve(img[..., c] * mask, k, mode="constant") for c in range(3)], -1)
+    avg = np.stack([ndimage.convolve(img[..., c] * mask.astype(float), k, mode="constant") for c in range(3)], -1)
     avg = avg[holes] / cnt[holes][:, None]
     img = img.copy()
     img[holes, :3] = _nearest_colours(avg, palette).astype(np.uint8)
@@ -1248,14 +1248,18 @@ def _flow_plan(pa, pb, side):
     return d, group, sway, delay
 
 
-def _flow_frames(A, B, side, n, ease, follow, span=0.35, arc=0.12, smooth=0.8):
-    pa, ca, pb, cb = flow_pairs(A, B, side, follow)
-    d, group, sway, delay = _flow_plan(pa, pb, side)
+def _render_paths(A, B, side, n, ease, path, span=0.35, arc=0.12, smooth=0.8):
+    """Draws the n frames of pixels travelling along their paths. `path` is (from yx, from rgb, to yx, to rgb,
+    group yx: the move the pixel's neighbours make, sway: a quarter turn of it, mirrored left and right, delay: 0
+    to 1, what is near the middle is 0). Each pixel has its own eased clock; the middle of its path leans toward
+    the group's move (`smooth`) and bends by `arc`; the two ends stay exact."""
+    pa, ca, pb, cb, group, sway, delay = path
+    d = pb - pa
     palette = np.unique(np.vstack([A[A[..., 3] > 127][:, :3], B[B[..., 3] > 127][:, :3]]), axis=0).astype(float)
     frames = []
     for i in range(1, n + 1):
         t = i / (n + 1)
-        tt = ease_t(np.clip((t - span * delay) / (1 - span), 0, 1), ease)  # each pixel has its own clock
+        tt = ease_t(np.clip((t - span * delay) / (1 - span), 0, 1), ease)
         bend = (4 * tt * (1 - tt))[:, None]
         pos = pa + tt[:, None] * d + bend * (smooth * (group - d) + arc * sway)
         yx = np.clip(np.rint(pos).astype(np.int64), 0, side - 1)
@@ -1267,14 +1271,124 @@ def _flow_frames(A, B, side, n, ease, follow, span=0.35, arc=0.12, smooth=0.8):
     return frames
 
 
-def morph_frames(a, b, n, ease="inout", mode="morph", anchor="center", side=None, follow=0.3):
+def _flow_frames(A, B, side, n, ease, follow):
+    pa, ca, pb, cb = flow_pairs(A, B, side, follow)
+    return _render_paths(A, B, side, n, ease, (pa, ca, pb, cb, *_flow_plan(pa, pb, side)[1:]))
+
+
+def segment_parts(arr, pieces=10, seed=0):
+    """Cuts a sprite (side x side x 4 array) into pieces: regions of similar colour that are close together (a
+    k-means on position and colour), each split into its connected parts, the tiny ones joined to what is next
+    to them. Returns a list of dicts: yx (m x 2), rgb (m x 3), centre, area, mean (colour)."""
+    ys, xs = np.nonzero(arr[..., 3] > 127)
+    n, side = len(ys), arr.shape[0]
+    if n == 0:
+        raise ValueError("a sprite has no pixels")
+    k = int(max(1, min(pieces, n // 6)))
+    f = np.hstack([1.5 * np.stack([ys, xs], 1) / side, arr[ys, xs, :3] / 255.0])
+    rng = np.random.default_rng(seed)
+    cen = [f[rng.integers(n)]]
+    for _ in range(k - 1):
+        d2 = cdist(f, np.array(cen), "sqeuclidean").min(axis=1)
+        if d2.sum() <= 0:
+            break
+        cen.append(f[rng.choice(n, p=d2 / d2.sum())])
+    cen = np.array(cen)
+    for _ in range(12):
+        lab = cdist(f, cen, "sqeuclidean").argmin(axis=1)
+        for j in range(len(cen)):
+            if (lab == j).any():
+                cen[j] = f[lab == j].mean(axis=0)
+    grid = np.full((side, side), -1)
+    grid[ys, xs] = lab
+    out, nxt = np.full((side, side), -1), 0
+    for j in range(len(cen)):
+        comp, cnt = ndimage.label(grid == j, structure=np.ones((3, 3)))
+        for c in range(1, cnt + 1):
+            out[comp == c] = nxt
+            nxt += 1
+    sizes = np.bincount(out[out >= 0], minlength=nxt)
+    small = np.isin(out, np.nonzero(sizes < 4)[0]) & (out >= 0)
+    keep = (out >= 0) & ~small
+    if small.any() and keep.any():
+        idx = ndimage.distance_transform_edt(~keep, return_distances=False, return_indices=True)
+        out[small] = out[idx[0][small], idx[1][small]]
+    parts = []
+    for j in np.unique(out[out >= 0]):
+        py, px = np.nonzero(out == j)
+        yx = np.stack([py, px], 1).astype(float)
+        rgb = arr[py, px, :3].astype(float)
+        parts.append({"yx": yx, "rgb": rgb, "centre": yx.mean(axis=0), "area": len(yx), "mean": rgb.mean(axis=0)})
+    return parts
+
+
+def part_links(PA, PB, side, follow=0.3):
+    """Which piece of one sprite becomes which piece of the other. Pieces are matched one to one by nearness
+    (weight 1 - follow), colour (follow) and size (an optimal assignment). A piece left without a partner is
+    absorbed into the partner of its nearest matched neighbour (or, for the other sprite's pieces, grows out of
+    it): so every piece takes part. Returns a list of (index in PA, index in PB)."""
+    cost = np.zeros((len(PA), len(PB)))
+    for i, p in enumerate(PA):
+        for j, q in enumerate(PB):
+            pos = np.linalg.norm(p["centre"] - q["centre"]) / side
+            col = np.linalg.norm(p["mean"] - q["mean"]) / (255 * math.sqrt(3))
+            size = min(abs(math.log(p["area"] / q["area"])) / math.log(8), 1.0)
+            cost[i, j] = (1 - follow) * pos + follow * col + 0.3 * size
+    ri, ci = linear_sum_assignment(cost)
+    links = list(zip(ri.tolist(), ci.tolist(), strict=True))
+    to_b, to_a = dict(links), {j: i for i, j in links}
+    for i, p in enumerate(PA):
+        if i not in to_b:
+            near = min(to_b, key=lambda m: np.linalg.norm(PA[m]["centre"] - p["centre"]))
+            links.append((i, to_b[near]))
+    for j, q in enumerate(PB):
+        if j not in to_a:
+            near = min(to_a, key=lambda m: np.linalg.norm(PB[m]["centre"] - q["centre"]))
+            links.append((to_a[near], j))
+    return links
+
+
+def parts_paths(A, B, side, pieces=10, follow=0.3):
+    """The paths of a transition by pieces: inside each linked pair of pieces the pixels are matched by where they
+    sit in the piece (position from its centre, in units of its size), so a piece moves, grows or shrinks as one
+    body; everything in a piece shares its group move (the move of its centre) and its start delay."""
+    PA, PB = segment_parts(A, pieces), segment_parts(B, pieces)
+    links = part_links(PA, PB, side, follow)
+    centre = (np.vstack([p["yx"] for p in PA]).mean(axis=0) + np.vstack([p["yx"] for p in PB]).mean(axis=0)) / 2
+    out = []
+    for i, j in links:
+        p, q = PA[i], PB[j]
+        sp, sq = math.sqrt(p["area"]), math.sqrt(q["area"])
+        fa = np.hstack([(p["yx"] - p["centre"]) / sp, follow * p["rgb"] / 255])
+        fb = np.hstack([(q["yx"] - q["centre"]) / sq, follow * q["rgb"] / 255])
+        m = max(len(fa), len(fb))
+        ia, ib = (np.arange(m) * len(fa)) // m, (np.arange(m) * len(fb)) // m
+        j2 = _match(fa[ia], fb[ib])
+        pa, ca = p["yx"][ia], p["rgb"][ia]
+        pb, cb = q["yx"][ib][j2], q["rgb"][ib][j2]
+        move = np.tile(q["centre"] - p["centre"], (m, 1))
+        r = (np.linalg.norm(p["centre"] - centre) + np.linalg.norm(q["centre"] - centre)) / 2
+        sign = np.sign(np.rint(p["centre"][1] - centre[1]))
+        sway = np.tile(np.array([-move[0, 1], move[0, 0]]) * sign, (m, 1))
+        out.append((pa, ca, pb, cb, move, sway, np.full(m, r)))
+    pa, ca, pb, cb, group, sway, delay = (np.concatenate([o[k] for o in out]) for k in range(7))
+    return pa, ca, pb, cb, group, sway, delay / max(float(delay.max()), 1e-9)
+
+
+def _parts_frames(A, B, side, n, ease, follow, pieces):
+    return _render_paths(A, B, side, n, ease, parts_paths(A, B, side, pieces, follow), smooth=0.6)
+
+
+def morph_frames(a, b, n, ease="inout", mode="morph", anchor="center", side=None, follow=0.3, pieces=10):
     """The n frames between sprite `a` and sprite `b` (PIL images), plus both of them on the shared canvas:
     {"start": img, "frames": [img] * n, "end": img, "side": int}. The sprites are not scaled.
     `morph`: the silhouette moves from one shape to the other (signed distance fields) and every pixel takes the
     colour of one sprite or the other, switching in an ordered-dither pattern, so only the sprites' own colours
     appear. `dissolve`: the same dither, with the silhouettes cut as they are. `flow`: the pixels themselves move,
     each one from its place in `a` to its partner's in `b` (see flow_pairs; `follow`, 0 to 1, is how much partners
-    are chosen by colour rather than by nearness), changing colour on the way."""
+    are chosen by colour rather than by nearness), changing colour on the way. `parts`: both sprites are cut into
+    `pieces` pieces (see segment_parts), the pieces are matched (part_links), and each moves, grows or shrinks as
+    one body into its partner."""
     if mode not in MORPH_MODES:
         raise ValueError(f"mode: {', '.join(MORPH_MODES)}")
     if anchor not in ANCHORS:
@@ -1286,8 +1400,12 @@ def morph_frames(a, b, n, ease="inout", mode="morph", anchor="center", side=None
     side = transition_side(a, b, side)
     ca, cb = _on_canvas(a, side, anchor), _on_canvas(b, side, anchor)
     A, B = np.array(ca), np.array(cb)
+    if not 2 <= pieces <= 24:
+        raise ValueError("pieces: 2 to 24")
     if mode == "flow":
         return {"start": ca, "frames": _flow_frames(A, B, side, n, ease, follow), "end": cb, "side": side}
+    if mode == "parts":
+        return {"start": ca, "frames": _parts_frames(A, B, side, n, ease, follow, pieces), "end": cb, "side": side}
     mA, mB = A[..., 3] > 127, B[..., 3] > 127
     colA, colB = _colour_field(A), _colour_field(B)
     sdA, sdB = (_sdf(mA), _sdf(mB)) if mode == "morph" else (None, None)
@@ -1418,7 +1536,8 @@ def main():
     mo.add_argument("--frames", type=int, default=6, help="frames between the two sprites")
     mo.add_argument("--ease", choices=EASES, default="inout")
     mo.add_argument("--mode", choices=MORPH_MODES, default="morph")
-    mo.add_argument("--follow", type=float, default=0.3, help="flow: 0 pieces stay near, 1 pieces follow colour")
+    mo.add_argument("--follow", type=float, default=0.3, help="flow, parts: 0 pieces stay near, 1 follow colour")
+    mo.add_argument("--pieces", type=int, default=10, help="parts: how many pieces each sprite is cut into")
     mo.add_argument("--anchor", choices=ANCHORS, default="center")
     mo.add_argument("--side", type=int, default=None, help="canvas size (default: the sprites' largest side, up to 8)")
     tb = sub.add_parser("transition-build", help="the sheet, the json and the gif of a transition folder")

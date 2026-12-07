@@ -19,8 +19,10 @@
 #   --frames N       frames between the two, 1 to 64                 [6]
 #   --ease E         linear, in, out or inout: how the change speeds up [inout]
 #   --mode M         morph (the shape moves), dissolve (the shapes are cut as
-#                    they are) or flow (the pieces move)             [morph]
-#   --follow F       flow only, 0 to 1: how much a piece looks for the same
+#                    they are), flow (the pixels move) or parts (the sprites
+#                    are cut in pieces that move as bodies)          [morph]
+#   --pieces N       parts only: pieces each sprite is cut in, 2 to 24 [10]
+#   --follow F       flow and parts, 0 to 1: how much a piece looks for the same
 #                    colour rather than the nearest place            [0.3]
 #   --anchor A       center, or bottom (both sprites stand on the same line) [center]
 #   --size PX        square frame size (default: the sprites' largest side, up to 8)
@@ -42,7 +44,7 @@ PX_OUTPUT="${PX_OUTPUT:-$SG_DATA/output}"
 export PX_OUTPUT
 PX_TOOL="$HERE/pxtool.py"
 
-from="" to="" frames=6 ease=inout mode=morph follow=0.3 anchor=center size="" fps=10 loop=loop
+from="" to="" frames=6 ease=inout mode=morph follow=0.3 pieces=10 anchor=center size="" fps=10 loop=loop
 refine="" group="" kind="" extra="" denoise=0.35 seed="" name=transition out=""
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -52,6 +54,7 @@ while [ $# -gt 0 ]; do
 	--ease) ease="$2"; shift 2 ;;
 	--mode) mode="$2"; shift 2 ;;
 	--follow) follow="$2"; shift 2 ;;
+	--pieces) pieces="$2"; shift 2 ;;
 	--anchor) anchor="$2"; shift 2 ;;
 	--size) size="$2"; shift 2 ;;
 	--fps) fps="$2"; shift 2 ;;
@@ -64,7 +67,7 @@ while [ $# -gt 0 ]; do
 	--seed) seed="$2"; shift 2 ;;
 	--name) name="$2"; shift 2 ;;
 	--out) out="$2"; shift 2 ;;
-	-h | --help) sed -n '2,36p' "$0"; exit 0 ;;
+	-h | --help) sed -n '2,38p' "$0"; exit 0 ;;
 	*) echo "unknown option: $1" >&2; exit 2 ;;
 	esac
 done
@@ -75,10 +78,10 @@ if [ -n "$refine" ] && [ -z "$group" ]; then echo "--refine needs --group" >&2; 
 job="${out:-$PX_OUTPUT/${name}_$(date +%Y%m%d-%H%M%S)}"
 mkdir -p "$job/morph"
 side="$(python3 -W ignore "$PX_TOOL" morph "$from" "$to" "$job/morph" --frames "$frames" --ease "$ease" \
-	--mode "$mode" --follow "$follow" --anchor "$anchor" ${size:+--side "$size"})"
+	--mode "$mode" --follow "$follow" --pieces "$pieces" --anchor "$anchor" ${size:+--side "$size"})"
 cp "$from" "$job/orig.png"
 {
-	echo "kind=transition name=$name from=$(basename "$from") to=$(basename "$to") frames=$frames ease=$ease mode=$mode follow=$follow anchor=$anchor side=$side fps=$fps loop=$loop refine=${refine:-none} group=${group:-none} denoise=${denoise} seed=${seed:-random}"
+	echo "kind=transition name=$name from=$(basename "$from") to=$(basename "$to") frames=$frames ease=$ease mode=$mode follow=$follow pieces=$pieces anchor=$anchor side=$side fps=$fps loop=$loop refine=${refine:-none} group=${group:-none} denoise=${denoise} seed=${seed:-random}"
 } | tee "$job/job.txt"
 
 if [ -n "$refine" ]; then
