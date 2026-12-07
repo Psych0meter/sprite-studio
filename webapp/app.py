@@ -985,6 +985,7 @@ def result_set(folder: Path) -> dict:
             }
         )
     orig = folder / "orig.png"
+    gif = folder / "transition.gif"
     if "faction" in head and "group" not in head:  # job files of the first generator versions
         head["group"] = head["faction"]
     if "category" in head and "model" not in head:
@@ -998,6 +999,7 @@ def result_set(folder: Path) -> dict:
         "orig": str(orig) if orig.exists() else "",
         "orig_size": png_size(orig) if orig.exists() else None,
         "variants": variants,
+        "animation": str(gif) if gif.is_file() else "",
         "prompt": prompt,
         "what": what,
         "params": head,

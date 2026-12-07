@@ -710,3 +710,14 @@ def test_a_transition_can_redraw_with_another_lora(client, env, monkeypatch):
         client.post("/api/transitions", json={**body, "refine": {**refine, "lora": "missing.safetensors"}}).status_code
         == 400
     )
+
+
+def test_a_result_with_an_animation_points_to_its_gif(client, env):
+    d = env["output"] / "move_1"
+    d.mkdir(parents=True)
+    (d / "job.txt").write_text("kind=transition name=move\n")
+    (d / "transition.gif").write_bytes(b"GIF89a")
+    assert client.get("/api/results/detail", params={"path": str(d)}).json()["animation"] == str(d / "transition.gif")
+    plain = env["output"] / "plain_1"
+    plain.mkdir()
+    assert client.get("/api/results/detail", params={"path": str(plain)}).json()["animation"] == ""

@@ -410,7 +410,7 @@ The **Transitions** page makes the frames of an animation that turns one sprite 
 - **Plays**: loop, there and back, or once. **Frames per second** sets the speed of the GIF.
 - **Frame size**: empty means the largest sprite, up to a multiple of 8. Sprites are never scaled: they are put on a square canvas.
 
-*Make the transition* queues a job. It writes, in the result folder, the frames (`<name>_s00.png`...), `transition.png` (all the frames in one row: a sprite sheet), `transition.json` (frame size, frame count, speed, loop and play order, to cut the sheet in a game engine) and `transition.gif`.
+*Make the transition* queues a job. It writes, in the result folder, the frames (`<name>_s00.png`...), `transition.png` (all the frames in one row: a sprite sheet), `transition.json` (frame size, frame count, speed, loop and play order, to cut the sheet in a game engine) and `transition.gif`. On the Results page the animation plays above the frames.
 
 **Redraw the frames in between with the model** sends every middle frame to the model with a low *how far the model may change a frame* (0.35). The same seed is used for all of them, so they stay alike. A frame the model fails to draw keeps its computed version. This needs a LoRA and ComfyUI, and uses the GPU. The **LoRA** list works as on the Generate page: the default is the epoch chosen with Use on the Train page, and any other installed LoRA (another epoch, another model's) can be picked for this transition only, with its **Strength**. On the command line: `--lora FILE --strength 0.8`. Check the redrawn frames: models can invent details, so try a lower value if the animation flickers.
 
