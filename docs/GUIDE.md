@@ -412,7 +412,7 @@ The **Transitions** page makes the frames of an animation that turns one sprite 
 
 *Make the transition* queues a job. It writes, in the result folder, the frames (`<name>_s00.png`...), `transition.png` (all the frames in one row: a sprite sheet), `transition.json` (frame size, frame count, speed, loop and play order, to cut the sheet in a game engine) and `transition.gif`.
 
-**Redraw the frames in between with the model** sends every middle frame to the model with a low *how far the model may change a frame* (0.35). The same seed is used for all of them, so they stay alike. A frame the model fails to draw keeps its computed version. This needs the model's LoRA and ComfyUI, and uses the GPU. Check the redrawn frames: models can invent details, so try a lower value if the animation flickers.
+**Redraw the frames in between with the model** sends every middle frame to the model with a low *how far the model may change a frame* (0.35). The same seed is used for all of them, so they stay alike. A frame the model fails to draw keeps its computed version. This needs a LoRA and ComfyUI, and uses the GPU. The **LoRA** list works as on the Generate page: the default is the epoch chosen with Use on the Train page, and any other installed LoRA (another epoch, another model's) can be picked for this transition only, with its **Strength**. On the command line: `--lora FILE --strength 0.8`. Check the redrawn frames: models can invent details, so try a lower value if the animation flickers.
 
 ### 5.5 Comparing LoRAs
 

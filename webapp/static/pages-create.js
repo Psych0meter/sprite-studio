@@ -286,7 +286,7 @@ function readFile(file) {
 routes.transitions = async (main, _parts, params) => {
   const f = Object.assign({
     model: "", from: "", to: "", frames: 6, ease: "inout", mode: "morph", follow: 0.3, pieces: 10, symmetric: false, anchor: "center", size: "", fps: 10, loop: "loop",
-    name: "transition", refine: false, group: "", kind: "", extra: "", denoise: 0.35, seed: "", lora: "",
+    name: "transition", refine: false, group: "", kind: "", extra: "", denoise: 0.35, seed: "", lora: "", strength: 1.0,
   }, store.get("trans", {}), { from: "", to: "" });
   if (params.get("model")) f.model = params.get("model");
   if (params.get("from")) f.from = params.get("from");
@@ -402,6 +402,12 @@ routes.transitions = async (main, _parts, params) => {
       if (m.kinds.length && !m.kinds.some((k) => k.id === f.kind)) f.kind = m.kinds[0].id;
       form.append(loraNote(m, f.lora));
       form.append(h("div", { class: "inline-fields" },
+        h("div", { class: "field" }, h("label", { for: "t-lora" }, "LoRA"),
+          h("select", { id: "t-lora", onchange: (e) => { f.lora = e.target.value; remember(); draw(); } }, loraOptions(m, f.lora)),
+          h("div", { class: "hint" }, "Default: the epoch chosen with Use on the Train page. Pick another installed LoRA to redraw with it this time only.")),
+        h("div", { class: "field" }, h("label", { for: "t-strength" }, "Strength"),
+          h("input", { id: "t-strength", type: "number", min: 0, max: 1.6, step: 0.05, value: f.strength, onchange: (e) => { f.strength = e.target.value; remember(); } }))));
+      form.append(h("div", { class: "inline-fields" },
         h("div", { class: "field" }, h("label", { for: "t-group" }, "Group"),
           h("select", { id: "t-group", onchange: (e) => { f.group = e.target.value; remember(); } },
             m.groups.map((x) => h("option", { value: x.id, selected: x.id === f.group }, x.label)))),
@@ -424,7 +430,7 @@ routes.transitions = async (main, _parts, params) => {
   const submit = async () => {
     if (!f.from || !f.to) return toast("Pick the two sprites.", true);
     const body = Object.assign({}, f, {
-      refine: f.refine ? { model: f.model, group: f.group, kind: f.kind, extra: f.extra, denoise: f.denoise, seed: f.seed, lora: f.lora } : null,
+      refine: f.refine ? { model: f.model, group: f.group, kind: f.kind, extra: f.extra, denoise: f.denoise, seed: f.seed, lora: f.lora, strength: f.strength } : null,
     });
     const job = await attempt(() => api("/transitions", { body }), "Queued");
     if (!job) return;

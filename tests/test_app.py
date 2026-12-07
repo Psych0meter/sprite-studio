@@ -679,3 +679,34 @@ def test_every_menu_entry_has_a_page_and_the_login_page_uses_the_shared_css():
     )  # (main.js starts the page last)
     for cls in re.findall(r'class: "(?:[^"]* )?((?:mt|mb)-\d)(?: [^"]*)?"', js):
         assert f".{cls} " in (static / "app.css").read_text(), cls
+
+
+def test_a_transition_can_redraw_with_another_lora(client, env, monkeypatch):
+    import app as webapp
+    from conftest import make_sprite
+
+    assert client.post("/api/models", json={"id": "units", "label": "Units"}).status_code == 200
+    m = client.get("/api/models/units").json()["model"]
+    loras = env["comfy"] / "models" / "loras"
+    loras.mkdir(parents=True, exist_ok=True)
+    (loras / f"{m['trigger']}.safetensors").write_bytes(b"x")
+    (loras / "other_e4.safetensors").write_bytes(b"y")
+    a = make_sprite(env["input"] / "a.png", 32, (200, 60, 60))
+    b = make_sprite(env["input"] / "b.png", 32, (60, 60, 200))
+    calls = []
+    monkeypatch.setattr(webapp.JOBS, "submit", lambda *a, **kw: calls.append((a, kw)) or {"id": "j1"})
+    refine = {"model": "units", "group": m["groups"][0]["id"], "kind": (m["kinds"] or [{"id": ""}])[0]["id"]}
+    body = {"from": str(a), "to": str(b), "frames": 3}
+    assert client.post("/api/transitions", json={**body, "refine": refine}).status_code == 200
+    assert "PX_LORA" not in calls[-1][1]["env"]
+    r = client.post(
+        "/api/transitions", json={**body, "refine": {**refine, "lora": "other_e4.safetensors", "strength": 0.7}}
+    )
+    assert r.status_code == 200, r.text
+    env_ = calls[-1][1]["env"]
+    assert env_["PX_LORA"] == "other_e4.safetensors" and env_["PX_LORA_STRENGTH"] == "0.7"
+    assert calls[-1][1]["lane"] == "gpu"
+    assert (
+        client.post("/api/transitions", json={**body, "refine": {**refine, "lora": "missing.safetensors"}}).status_code
+        == 400
+    )
