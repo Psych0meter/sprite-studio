@@ -179,8 +179,19 @@ function loraNote(m, chosen, onTrain) {
   const where = info.checkpoint
     ? [info.final ? "the final epoch" : `epoch ${info.epoch}`, ` of the training of ${fmtTime(info.trained)}`, `, installed ${ago(info.installed_at)}`]
     : info.mtime ? [`installed ${ago(info.mtime)}`, h("span", { class: "muted" }, " (copied outside the app: epoch unknown)")] : [];
-  return h("div", { class: "note ok lora-note" }, onTrain ? "In use: " : "LoRA ", h("b", { class: "mono" }, name), info.xl ? " (SDXL, 1024 px)" : "", where.length ? ": " : "", where,
+  return h("div", { class: "note ok lora-note" }, onTrain ? "In use: " : "LoRA ", h("b", { class: "mono" }, name), info.base && info.base !== "sd15" ? ` (${info.base_label}, ${baseOf(info.base).res || ""} px)` : "", where.length ? ": " : "", where,
     onTrain ? null : [" ", h("a", { href: "#/train/" + m.id, class: "small" }, "Change")]);
+}
+
+// The base models (SD 1.5, SDXL, the ones added on the Base models page), as the catalog lists them.
+function baseOf(id) {
+  return ((S.catalog && S.catalog.bases) || []).find((b) => b.id === id) || { id, label: id, arch: id === "sdxl" ? "sdxl" : "sd15", res: id === "sdxl" ? 1024 : 512, suffix: id === "sdxl" ? "_xl" : "" };
+}
+
+// " (SDXL)" after the name of a LoRA that was not made on SD 1.5.
+function baseNote(name) {
+  const row = (S.catalog.loras || []).find((x) => x.name === name);
+  return row && row.base && row.base !== "SD 1.5" ? ` (${row.base})` : "";
 }
 
 // The model's installed LoRAs, for a "LoRA" select.
@@ -190,7 +201,7 @@ function loraOptions(m, chosen) {
   const others = (S.catalog.loras || []).map((x) => x.name).filter((n) => !names.includes(n) && n !== (L.default && L.default.name));
   const def = (L.default && L.default.name) || m.trigger + ".safetensors";
   return [h("option", { value: "" }, `Default: ${def}` + (L.default && L.default.installed === false ? " (not installed)" : loraBrief(def) ? ` (${loraBrief(def)})` : "")),
-    names.length ? h("optgroup", { label: "This model" }, names.map((n) => h("option", { value: n, selected: n === chosen }, n + (n.includes("_xl") ? " (SDXL)" : "") + (loraBrief(n) ? ` (${loraBrief(n)})` : "")))) : null,
+    names.length ? h("optgroup", { label: "This model" }, names.map((n) => h("option", { value: n, selected: n === chosen }, n + (baseNote(n)) + (loraBrief(n) ? ` (${loraBrief(n)})` : "")))) : null,
     others.length ? h("optgroup", { label: "Other LoRAs" }, others.map((n) => h("option", { value: n, selected: n === chosen }, n + (loraBrief(n) ? ` (${loraBrief(n)})` : "")))) : null];
 }
 
@@ -1727,7 +1738,7 @@ routes.train = async (main, parts) => {
   const live = { train: null, pv: null };
   let lastKinds = [];
   const sigOf = (info) => JSON.stringify([info.jobs.map((j) => [j.id, j.status]), info.checkpoints.map((k) => k.name), info.samples, info.installed.map((i) => i.name),
-    info.dataset.mtime, info.dataset.count, info.sdxl_ready, info.final_epoch]);
+    info.dataset.mtime, info.dataset.count, info.base_ready, info.final_epoch]);
   const paintLive = (jobs) => {
     const find = (l) => l && jobs.find((j) => j.id === l.id && ["running", "queued"].includes(j.status));
     const t = find(live.train);
@@ -1758,7 +1769,8 @@ routes.train = async (main, parts) => {
     live.train = null;
     live.pv = null;
     const c = models.find((m) => m.id === cat);
-    const xl = opts.model === "sdxl";
+    const base = info.base || baseOf(opts.model);
+    const xl = base.arch === "sdxl";
     const running = info.jobs.find((j) => j.kind !== "setup" && ["running", "queued"].includes(j.status));
     const downloading = info.jobs.find((j) => j.kind === "setup" && ["running", "queued"].includes(j.status));
     const trainJob = info.jobs.find((j) => j.kind === "train");
@@ -1770,22 +1782,24 @@ routes.train = async (main, parts) => {
     const s0 = h("div", { class: "panel" },
       h("div", { class: "row between" },
         h("div", {}, h("h2", { style: { marginBottom: "4px" } }, "Base model"),
-          h("p", { class: "small muted", style: { margin: 0, maxWidth: "80ch" } }, xl
-            ? "SDXL renders at 1024 px: twice as many render pixels per sprite pixel as SD 1.5, so finer detail and cleaner pixels, but several times slower to train and to render. Its LoRA is " + info.name + "."
-            : "SD 1.5 renders at 512 px: quick to train and to render. Its LoRA is " + info.name + ".")),
-        seg([{ id: "sd15", label: "SD 1.5" }, { id: "sdxl", label: "SDXL" }], opts.model, (v) => { opts.model = v; keep(); redraw(); })),
+          h("p", { class: "small muted", style: { margin: 0, maxWidth: "80ch" } }, (xl
+            ? `${base.label} renders at ${base.res} px: twice as many render pixels per sprite pixel as SD 1.5, so finer detail and cleaner pixels, but several times slower to train and to render.`
+            : `${base.label} renders at ${base.res} px: quick to train and to render.`) + " Its LoRA is " + info.name + ". ",
+            h("a", { href: "#/bases" }, "Base models"))),
+        seg(((S.catalog && S.catalog.bases) || [{ id: "sd15", label: "SD 1.5" }, { id: "sdxl", label: "SDXL" }]).map((b) => ({ id: b.id, label: b.label })), opts.model, (v) => { opts.model = v; keep(); redraw(); })),
       xl && S.catalog.gpu_mb && S.catalog.gpu_mb < 12000 ? h("div", { class: "note warn", style: { marginTop: "12px" } },
         `This card has ${(S.catalog.gpu_mb / 1024).toFixed(0)} GB: SDXL only fits with its weights kept in half precision (done automatically), with almost nothing to spare, `
         + "so close anything else using the GPU first. On GTX 10 cards (no fast half precision) expect many hours; SD 1.5 is the practical choice on such a card.") : null,
-      xl && !info.sdxl_ready ? (() => {
+      !info.base_ready ? (() => {
         const dl = info.jobs.find((j) => j.kind === "setup");
         if (dl && ["running", "queued"].includes(dl.status)) {
-          return h("div", { class: "note", style: { marginTop: "12px" } }, "Downloading the SDXL model (about 7 GB, a few minutes to an hour depending on the connection). ",
-            h("a", { href: "#/jobs/" + dl.id }, "Follow it"), ". Training SDXL is possible once it is done.");
+          return h("div", { class: "note", style: { marginTop: "12px" } }, `Downloading the ${base.label} model (a few minutes to an hour depending on the connection). `,
+            h("a", { href: "#/jobs/" + dl.id }, "Follow it"), `. Training with ${base.label} is possible once it is done.`);
         }
         return h("div", { class: "note warn", style: { marginTop: "12px" } },
-          dl && dl.status === "failed" ? ["The SDXL download failed: ", h("a", { href: "#/jobs/" + dl.id }, "see why"), ". "] : "The SDXL model is not downloaded yet (about 7 GB). ",
-          h("button", { class: "btn sm", onclick: async () => { if (await attempt(() => api("/train/setup-sdxl", { body: {} }), "Downloading SDXL")) schedule(1500); } }, "Download it"));
+          dl && dl.status === "failed" ? [`The ${base.label} download failed: `, h("a", { href: "#/jobs/" + dl.id }, "see why"), ". "] : `The ${base.label} model is not in ComfyUI yet. `,
+          base.downloadable ? h("button", { class: "btn sm", onclick: async () => { if (await attempt(() => api(`/bases/${base.id}/download`, { body: {} }), `Downloading ${base.label}`)) schedule(1500); } }, "Download it")
+            : h("a", { class: "btn sm", href: "#/bases" }, "Base models"));
       })() : null);
     box.append(s0);
 
@@ -1844,8 +1858,8 @@ routes.train = async (main, parts) => {
 
     // 2. training
     const stepsOf = () => (ds.exists ? (Number(opts.repeats) ? ds.count * Number(opts.repeats) : ds.steps || ds.count) * (Number(opts.epochs) || (xl ? 8 : 12)) : 0);
-    const estimate = h("span", { class: "muted small" }, trainEstimate(xl, stepsOf()));
-    refreshEstimate = () => { estimate.textContent = trainEstimate(xl, stepsOf()); };
+    const estimate = h("span", { class: "muted small" }, trainEstimate(opts.model, xl, stepsOf()));
+    refreshEstimate = () => { estimate.textContent = trainEstimate(opts.model, xl, stepsOf()); };
     const s2 = h("div", { class: "panel" },
       h("div", { class: "panel-head" }, h("div", { class: "step-head" }, h("span", { class: "n" + (info.checkpoints.length ? " done" : "") }, "2"), h("h2", {}, "Train")),
         estimate));
@@ -1859,7 +1873,7 @@ routes.train = async (main, parts) => {
         " ", h("a", { href: "#/jobs/" + trainJob.id }, "log")));
       s2.append(h("div", { class: "inline-fields" },
         numField("Epochs", "epochs", 1, 60, 1, "passes over the set; a checkpoint every 2", xl ? "8" : "12"),
-        numField("Rank", "dim", 4, 128, 4, xl ? "LoRA size; 16 keeps SDXL in 8 GB" : "LoRA size; 32 is plenty", xl ? "16" : "32"),
+        numField("Rank", "dim", 4, 128, 4, xl ? "LoRA size; 16 keeps SDXL in 8 GB" : "LoRA size; 32 is plenty", String(base.dim)),
         lrField(),
         xl ? null : h("div", { class: "field" }, h("label", {}, "Precision"),
           h("select", { onchange: (e) => { opts.precision = e.target.value; store.set("precisionChosen", true); keep(); } },
@@ -1875,7 +1889,7 @@ routes.train = async (main, parts) => {
           "Render previews when training ends (a few per checkpoint, about 2 minutes each on a GTX 1080)"));
         s2.append(h("div", { class: "hint" }, "This card cannot render them during training, so the app does it afterwards through ComfyUI."));
       }
-      s2.append(h("div", { style: { marginTop: "14px" } }, h("button", { class: "btn primary", disabled: !ds.exists || !!running || (xl && !info.sdxl_ready),
+      s2.append(h("div", { style: { marginTop: "14px" } }, h("button", { class: "btn primary", disabled: !ds.exists || !!running || !info.base_ready,
         onclick: async () => { const j = await attempt(() => api(`/train/${cat}/start`, { body: Object.assign({}, opts, { previews_after: !!smallCard && opts.previews_after !== false }) }), "Training queued"); if (j) schedule(1500); } },
         ds.exists ? `Train ${info.name}` : "Build the training set first")));
     }
@@ -1902,7 +1916,7 @@ routes.train = async (main, parts) => {
           return h("th", {}, h("div", {}, "Epoch " + e), k ? h("div", { class: "row", style: { justifyContent: "center", marginTop: "4px", gap: "4px" } },
             used === k.name ? h("span", { class: "tag ok", title: `Installed as ${info.name}.safetensors` }, "in use")
               : h("button", { class: "btn sm primary", title: `Install as ${info.name}.safetensors, the one the generator uses`, onclick: () => install(k.path, info.name) }, "Use"),
-            h("button", { class: "btn sm", title: "Install under its own name, to compare", onclick: () => install(k.path, `${c.trigger}_e${e}${xl ? "_xl" : ""}`) }, "Add")) : null);
+            h("button", { class: "btn sm", title: "Install under its own name, to compare", onclick: () => install(k.path, `${c.trigger}_e${e}${base.suffix}`) }, "Add")) : null);
         }))),
         h("tbody", {}, Object.keys(grid).sort().map((pi) => h("tr", {},
           h("td", { class: "prompt-cell" }, (info.samples.prompts[Number(pi)] || "").replace(c.trigger + ", ", "").split(", pixel art")[0]),
@@ -1911,8 +1925,8 @@ routes.train = async (main, parts) => {
       s3.append(h("div", { class: "preview-grid" }, table));
       if (!epochs.length) s3.append(h("p", { class: "muted small" }, "No previews yet: render them above."));
       const epochOf = (k) => (k.epoch === null ? info.final_epoch : k.epoch);
-      const addName = (k) => `${c.trigger}_e${epochOf(k)}${xl ? "_xl" : ""}`;
-      const oldAddName = (k) => `${c.trigger}_${k.epoch === null ? "final" : "e" + k.epoch}${xl ? "_xl" : ""}`;
+      const addName = (k) => `${c.trigger}_e${epochOf(k)}${base.suffix}`;
+      const oldAddName = (k) => `${c.trigger}_${k.epoch === null ? "final" : "e" + k.epoch}${base.suffix}`;
       const isAdded = (k) => info.installed.some((i) => i.name === addName(k) + ".safetensors" || i.name === oldAddName(k) + ".safetensors");
       s3.append(keepOpen("train-files", h("details", { style: { marginTop: "12px" } }, h("summary", { class: "label", style: { cursor: "pointer" } }, `All ${info.checkpoints.length} checkpoint files`),
         h("p", { class: "small muted" }, "Use installs a checkpoint as the LoRA the generator uses. Add installs it under its own name, to compare it with the others on Compare LoRAs."),
@@ -1996,11 +2010,11 @@ routes.train = async (main, parts) => {
 
 /** How long a training run takes here: the seconds per step measured on this machine's finished runs of this base
  *  model, times the steps this run will have (images x repeats x epochs). Without steps or runs: a rough guide. */
-function trainEstimate(xl, steps) {
+function trainEstimate(baseId, xl, steps) {
   const sp = S.catalog && S.catalog.speed;
-  const sps = sp && sp.train_sec_per_step && sp.train_sec_per_step[xl ? "sdxl" : "sd15"];
+  const sps = sp && sp.train_sec_per_step && sp.train_sec_per_step[baseId];
   if (sps && steps) return `about ${fmtDur(sps * steps)} (${steps} steps at ${sps.toFixed(1)} s each, from your last runs)`;
-  const t = sp && sp.train_minutes && sp.train_minutes[xl ? "sdxl" : "sd15"];
+  const t = sp && sp.train_minutes && sp.train_minutes[baseId];
   if (t) return `about ${fmtDur(t * 60)} (your last run)`;
   return xl ? "several hours on an 8 GB card, less on newer ones" : "about 1 to 2 hours on an 8 GB card, less on newer ones";
 }
@@ -2466,7 +2480,7 @@ routes.lorafiles = async (main) => {
             } }, "Delete")))))))));
     const pgr = pager(shown.length, paging, () => { store.set("lorafiles_size", paging.size); load(); });
     if (pgr) body.append(pgr);
-    body.append(h("p", { class: "hint" }, "Use copies a file as the one its model generates with (the SDXL file stays separate from the SD 1.5 one). Results counts the result folders rendered with the file, from their job notes, and the gallery images kept with it. A LoRA that results or gallery images still use cannot be deleted (renaming is fine: they follow the file), and installing a new LoRA over a name keeps the old file as name_<time>.safetensors."));
+    body.append(h("p", { class: "hint" }, "Use copies a file as the one its model generates with (the file of each base model stays separate: SD 1.5, SDXL, or one added on the Base models page). Results counts the result folders rendered with the file, from their job notes, and the gallery images kept with it. A LoRA that results or gallery images still use cannot be deleted (renaming is fine: they follow the file), and installing a new LoRA over a name keeps the old file as name_<time>.safetensors."));
   };
   await load();
 };
@@ -2963,7 +2977,7 @@ async function modelEditor(main, mid, tab) {
     const list = h("div", { class: "stack" }, h("p", { class: "muted" }, "Checking…"));
     body.append(h("div", { class: "panel" },
       h("div", { class: "panel-head" }, h("h2", {}, "Check"),
-        seg([{ id: "sd15", label: "SD 1.5" }, { id: "sdxl", label: "SDXL" }], checkBase, (v) => { checkBase = v; drawCheck(); })),
+        seg(((S.catalog && S.catalog.bases) || [{ id: "sd15", label: "SD 1.5" }, { id: "sdxl", label: "SDXL" }]).map((b) => ({ id: b.id, label: b.label })), checkBase, (v) => { checkBase = v; drawCheck(); })),
       h("p", { class: "muted small" }, "What would hold back the sprites this model makes: how big its pixels are for the base model, how long it trains, variants of the same design, words, the sprites themselves. Nothing is changed. Unsaved edits are not counted: save first."),
       list));
     const r = await attempt(() => api(`/models/${mid}/check?base=${checkBase}`));
@@ -3468,6 +3482,88 @@ routes.settings = async (main) => {
       h("button", { class: "btn", onclick: exportPicks }, "Export picks")))));
 };
 
+// ---------------------------------------------------------------- Base models
+
+routes.bases = async (main) => {
+  const box = h("div", { class: "stack" });
+  main.append(head("Base models", "The checkpoints LoRAs are trained on and rendered with. A LoRA only works with the base model it was trained on, so each base keeps its own training sets and LoRA files. Only SD 1.5 and SDXL architectures can be trained here; other checkpoints (SD 2, SD 3, Flux...) are not supported."), box);
+  let data = null;
+  const admin = isAdmin();
+  const reload = async () => { data = await api("/bases"); await loadCatalog(); draw(); };
+  const act = async (fn, ok) => { if (await attempt(fn, ok)) await reload(); };
+  const state = (b) => {
+    const dl = b.download && ["running", "queued"].includes(b.download.status) ? b.download : null;
+    if (dl) return h("span", { class: "tag amber" }, [h("a", { href: "#/jobs/" + dl.id }, dl.status === "queued" ? "waiting to download" : "downloading"), b.partial ? ` ${fmtBytes(b.partial)}` : ""]);
+    if (b.installed) return h("span", { class: "tag ok" }, "installed " + fmtBytes(b.bytes));
+    if (b.partial) return h("span", { class: "tag bad" }, `incomplete (${fmtBytes(b.partial)})`);
+    return h("span", { class: "tag" }, "not installed");
+  };
+  const remove = async (b) => {
+    const lines = [b.builtin ? `Erase the ${b.label} checkpoint (${fmtBytes(b.bytes)}) from ComfyUI? It can be downloaded again.`
+      : `Remove ${b.label} from the list${b.bytes ? ` and erase its checkpoint (${fmtBytes(b.bytes)})` : ""}?`];
+    if (b.trained.length) lines.push(`Models trained on it keep their training folders (${b.trained.join(", ")}); they just cannot render or train until the checkpoint is back.`);
+    if (!(await askConfirm(lines.join("\n\n"), { danger: true, ok: b.builtin ? "Erase" : "Remove", title: "Remove a base model" }))) return;
+    await act(() => api(`/bases/${b.id}/remove`, { body: { delete_file: true } }), "Removed");
+  };
+  const addFound = async (f) => {
+    const label = await askText("Add a base model", { input: "Name (shown on the Train page)", value: f.file.replace(/\.safetensors$/, "").replace(/[_-]+/g, " "), ok: "Add" });
+    if (label === null || label === undefined) return;
+    await act(() => api("/bases/add", { body: { file: f.file, label } }), "Added");
+  };
+  const form = { label: "", url: "", file: "", arch: "sd15", sha256: "" };
+  const addWeb = async (e) => {
+    e.preventDefault();
+    const r = await attempt(() => api("/bases/add", { body: Object.assign({ download: true }, form) }), "Added: downloading");
+    if (r) { Object.assign(form, { label: "", url: "", file: "", sha256: "" }); await reload(); }
+  };
+  const draw = () => {
+    const free = data.disk ? ` ${fmtBytes(data.disk.free)} free on that disk.` : "";
+    box.replaceChildren(
+      h("div", { class: "panel" }, h("div", { class: "panel-head" }, h("h2", {}, "Installed and available"), h("span", { class: "muted small mono" }, data.dir)),
+        !data.dir_ok ? h("div", { class: "note warn" }, "ComfyUI's checkpoints folder is not visible from here: check ComfyUI's folder in Settings.") : null,
+        h("div", { class: "table-wrap" }, h("table", {},
+          h("thead", {}, h("tr", {}, ["Base model", "Architecture", "State", "Used by", ""].map((t) => h("th", {}, t)))),
+          h("tbody", {}, data.bases.map((b) => h("tr", {},
+            h("td", {}, h("b", {}, b.label), h("div", { class: "faint small mono" }, b.file)),
+            h("td", {}, `${b.arch === "sdxl" ? "SDXL" : "SD 1.5"}, ${b.res} px`),
+            h("td", {}, state(b)),
+            h("td", { class: "small" }, `${b.loras.length} LoRA file${b.loras.length === 1 ? "" : "s"}`, b.trained.length ? h("div", { class: "muted" }, "trained: " + b.trained.join(", ")) : null),
+            h("td", { class: "nowrap" }, admin ? [
+              !b.installed && b.url ? h("button", { class: "btn sm", type: "button", disabled: b.busy, onclick: () => act(() => api(`/bases/${b.id}/download`, { body: {} }), "Downloading") }, b.partial ? "Resume" : "Download") : null, " ",
+              (b.installed || !b.builtin) ? h("button", { class: "btn sm ghost danger", type: "button", disabled: b.busy || b.loras.length > 0,
+                title: b.loras.length ? "LoRA files were made with it: delete them first (LoRA files page)" : b.busy ? "A download or a training uses it" : "", onclick: () => remove(b) }, b.builtin ? "Erase file" : "Remove") : null] : null)))))),
+        h("p", { class: "hint" }, "SD 1.5 and SDXL are always listed. A base added here gets its own LoRA names (<trigger>_<id>) and training folders, so it never overwrites another one." + free)),
+      admin ? h("div", { class: "grid-2" },
+        h("div", { class: "panel" }, h("h2", {}, "Found in ComfyUI"),
+          data.found.length ? h("table", {}, h("tbody", {}, data.found.map((f) => h("tr", {},
+            h("td", {}, h("span", { class: "mono small" }, f.file), h("div", { class: "faint small" }, fmtBytes(f.bytes))),
+            h("td", {}, f.arch ? h("span", { class: "tag ok" }, f.arch === "sdxl" ? "SDXL" : "SD 1.5") : h("span", { class: "tag bad", title: "Not an SD 1.5 or SDXL checkpoint" }, "not supported")),
+            h("td", {}, f.arch ? h("button", { class: "btn sm", type: "button", onclick: () => addFound(f) }, "Add") : null)))))
+            : h("div", { class: "empty" }, "Every checkpoint in ComfyUI's folder is listed above."),
+          h("p", { class: "hint" }, "Put a .safetensors checkpoint in ComfyUI's models/checkpoints and it shows up here. Its architecture is read from the file.")),
+        h("form", { class: "panel", onsubmit: addWeb }, h("h2", {}, "Add from the web"),
+          h("div", { class: "field" }, h("label", { for: "b-label" }, "Name"), h("input", { id: "b-label", type: "text", required: true, value: form.label, oninput: (e) => { form.label = e.target.value; } })),
+          h("div", { class: "field" }, h("label", { for: "b-url" }, "Download address (https)"), h("input", { id: "b-url", type: "text", required: true, value: form.url, placeholder: "https://huggingface.co/.../model.safetensors", oninput: (e) => { form.url = e.target.value; } })),
+          h("div", { class: "field" }, h("label", { for: "b-file" }, "File name in ComfyUI"), h("input", { id: "b-file", type: "text", required: true, value: form.file, placeholder: "model.safetensors", oninput: (e) => { form.file = e.target.value; } })),
+          h("div", { class: "inline-fields" },
+            h("div", { class: "field" }, h("label", { for: "b-arch" }, "Architecture"), h("select", { id: "b-arch", onchange: (e) => { form.arch = e.target.value; } }, [["sd15", "SD 1.5 (512 px)"], ["sdxl", "SDXL (1024 px)"]].map(([v, t]) => h("option", { value: v, selected: v === form.arch }, t)))),
+            h("div", { class: "field" }, h("label", { for: "b-sha" }, "SHA-256 (optional)"), h("input", { id: "b-sha", type: "text", value: form.sha256, class: "mono", oninput: (e) => { form.sha256 = e.target.value; } }))),
+          h("div", { class: "hint" }, "The file is checked after the download: it must really be of the chosen architecture, or it is erased. Check the model's licence before you use what it makes."),
+          h("div", { style: { marginTop: "14px" } }, h("button", { class: "btn primary", type: "submit" }, "Add and download")))) : null);
+  };
+  await reload();
+  const live = autoRefresh({
+    host: box,
+    first: false,
+    fetch: () => api("/bases"),
+    every: () => (data && data.bases.some((b) => b.download && ["running", "queued"].includes(b.download.status)) ? 4000 : null),
+    signature: (d) => JSON.stringify(d.bases.map((b) => [b.id, b.installed, b.partial, b.download && b.download.status])),
+    rebuild: (d) => { data = d; draw(); },
+  });
+  live.adopt(data);
+  onLeave(live.stop);
+};
+
 // ---------------------------------------------------------------- Storage
 
 routes.storage = async (main) => {
@@ -3485,22 +3581,20 @@ routes.storage = async (main) => {
   const draw = (d) => {
     const max = Math.max(1, ...d.categories.map((c) => c.bytes));
     box.replaceChildren(
+      h("div", { class: "panel" }, h("div", { class: "panel-head" }, h("h2", {}, "By kind of file"), h("span", { class: "muted small" }, "Total " + fmtBytes(d.total))),
+        h("div", { class: "table-wrap" }, h("table", {}, h("tbody", {}, d.categories.map((c) => h("tr", {},
+          h("td", {}, c.label, h("div", { class: "faint small mono" }, c.path), h("div", { class: "bar", style: { marginTop: "6px", maxWidth: "420px" } }, h("i", { style: { width: Math.round((c.bytes / max) * 100) + "%" } }))),
+          h("td", { class: "nowrap" }, fmtBytes(c.bytes)),
+          h("td", { class: "nowrap", style: { textAlign: "right" } }, c.clean ? [
+            h("button", { class: "btn sm ghost", type: "button", disabled: !c.bytes, onclick: () => run(c, false) }, "Clean old"), " ",
+            h("button", { class: "btn sm ghost danger", type: "button", disabled: !c.bytes, onclick: () => run(c, true) }, "Erase all")] : null))))))),
       h("div", { class: "grid-2" },
-        h("div", { class: "panel" }, h("div", { class: "panel-head" }, h("h2", {}, "By kind of file"), h("span", { class: "muted small" }, "Total " + fmtBytes(d.total))),
-          h("div", { class: "table-wrap" }, h("table", {}, h("tbody", {}, d.categories.map((c) => h("tr", {},
-            h("td", {}, c.label, h("div", { class: "faint small mono" }, c.path)),
-            h("td", { style: { width: "34%" } }, h("div", { class: "bar" }, h("i", { style: { width: Math.round((c.bytes / max) * 100) + "%" } }))),
-            h("td", { class: "nowrap" }, fmtBytes(c.bytes)),
-            h("td", { class: "nowrap" }, c.clean ? [
-              h("button", { class: "btn sm ghost", type: "button", disabled: !c.bytes, onclick: () => run(c, false) }, "Clean old"), " ",
-              h("button", { class: "btn sm ghost danger", type: "button", disabled: !c.bytes, onclick: () => run(c, true) }, "Erase all")] : null))))))),
-        h("div", { class: "stack" },
-          h("div", { class: "panel" }, h("h2", {}, "Disks"), h("table", {}, h("tbody", {}, d.disks.map((k) => h("tr", {},
-            h("td", {}, k.what.join(", ")), h("td", {}, h("div", { class: "bar" }, h("i", { style: { width: Math.round((k.used / k.total) * 100) + "%" } }))),
-            h("td", { class: "nowrap small" }, `${fmtBytes(k.free)} free of ${fmtBytes(k.total)}`)))))),
-          h("div", { class: "panel" }, h("h2", {}, "Retention"),
-            h("p", { class: "small muted" }, `The bin keeps ${d.retention.bin_days || "no limit of"} days; temporary files ${d.retention.temp_days || "no limit of"} days. The app cleans by itself every few hours, when no job runs.`),
-            h("a", { class: "btn sm", href: "#/settings" }, "Change in Settings")))),
+        h("div", { class: "panel" }, h("h2", {}, "Disks"), h("table", {}, h("tbody", {}, d.disks.map((k) => h("tr", {},
+          h("td", {}, k.what.join(", ")), h("td", { style: { width: "30%" } }, h("div", { class: "bar" }, h("i", { style: { width: Math.round((k.used / k.total) * 100) + "%" } }))),
+          h("td", { class: "nowrap small" }, `${fmtBytes(k.free)} free of ${fmtBytes(k.total)}`)))))),
+        h("div", { class: "panel" }, h("h2", {}, "Retention"),
+          h("p", { class: "small muted" }, `The bin keeps ${d.retention.bin_days || "no limit of"} days; temporary files ${d.retention.temp_days || "no limit of"} days. The app cleans by itself every few hours, when no job runs.`),
+          h("a", { class: "btn sm", href: "#/settings" }, "Change in Settings"))),
       h("div", { class: "grid-2" },
         h("div", { class: "panel" }, h("h2", {}, "Models by size"),
           d.models.length ? h("div", { class: "table-wrap" }, h("table", {},

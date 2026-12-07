@@ -70,9 +70,10 @@ sys.path.insert(0, str(SCRIPTS))
 import accounts as acc  # noqa: E402  (users, sessions, ownership: webapp/accounts.py)
 import auth_routes  # noqa: E402  (sign in, users, sharing)
 import pxupdate  # noqa: E402  (updates to released versions: scripts/pxupdate.py)
-import storage  # noqa: E402  (disk use and clean-ups: webapp/storage.py)
 
+import pxbases  # noqa: E402  (the base models: scripts/pxbases.py)
 import pxmodel  # noqa: E402  (the sprite models: scripts/pxmodel.py)
+import storage  # noqa: E402  (disk use and clean-ups: webapp/storage.py)
 from pxtool import MAX_COLOURS  # noqa: E402  (the most colours a palette holds)
 
 ACCOUNTS = acc.Accounts(STATE_DIR)
@@ -184,14 +185,32 @@ def model_cfg(mid: str, write: bool | None = None) -> dict:
         raise HTTPException(404, str(e)) from None
 
 
-BASES = {
-    "sd15": {"label": "SD 1.5", "suffix": "", "res": 512, "epochs": 12},
-    "sdxl": {"label": "SDXL", "suffix": "_xl", "res": 1024, "epochs": 8},
-}
+def all_bases() -> dict[str, dict]:
+    """The base models: SD 1.5 and SDXL, then the ones registered on the Base models page (scripts/pxbases.py)."""
+    return pxbases.bases(str(setting_path("lora_home")))
+
+
+def base_cfg(base_id: str | None) -> dict:
+    b = all_bases()
+    return b.get(base_id or "") or b["sd15"]
 
 
 def model_ok(m: str | None) -> str:
-    return m if m in BASES else "sd15"
+    """A base model's id, SD 1.5 when it is not a known one (the name `model` is what the Train page calls it)."""
+    return m if m in all_bases() else "sd15"
+
+
+def base_of_lora(name: str) -> dict:
+    return pxbases.lora_base(name, str(setting_path("lora_home")))
+
+
+def checkpoints_dir() -> Path:
+    return setting_path("comfy_dir") / "models" / "checkpoints"
+
+
+def base_ready(base_id: str) -> bool:
+    """The base's checkpoint is in ComfyUI, whole (a download in progress is a .part file)."""
+    return pxbases.installed(base_cfg(base_id), str(checkpoints_dir()))
 
 
 # --------------------------------------------------------------------------
@@ -1178,7 +1197,8 @@ SAMPLE_RE = re.compile(r"_(?:e(\d{6})|(\d{6}))_(\d{2})_\d+")
 
 def train_info(cat: str, model: str = "sd15") -> dict:
     c = model_cfg(cat)
-    sfx = BASES[model]["suffix"]
+    base = base_cfg(model)
+    sfx = base["suffix"]
     name = c["trigger"] + sfx
     home = setting_path("lora_home") / cat
     data, out = home / ("dataset" + sfx), home / ("output" + sfx)
@@ -1251,7 +1271,7 @@ def train_info(cat: str, model: str = "sd15") -> dict:
     final_epoch = last_train_epochs(cat, model)
     info["final_epoch"] = final_epoch
     try:
-        todo = pm().preview_plan(pm().load(cat), out, name, BASES[model]["res"], None, PREVIEW_PROMPTS, final_epoch)
+        todo = pm().preview_plan(pm().load(cat), out, name, base["res"], None, PREVIEW_PROMPTS, final_epoch)
     except SystemExit:
         todo = []
     info["previews_todo"] = len(todo)
@@ -1262,7 +1282,7 @@ def train_info(cat: str, model: str = "sd15") -> dict:
         [
             {"name": f.name, "mtime": f.stat().st_mtime, "size": f.stat().st_size}
             for f in sorted(loras.glob(f"{c['trigger']}*.safetensors"))
-            if ("_xl" in f.stem) == (model == "sdxl")
+            if base_of_lora(f.name)["id"] == base["id"]
         ]
         if loras.is_dir()
         else []
@@ -1282,16 +1302,15 @@ def last_train_epochs(cat: str, model: str) -> int:
         m = j["meta"]
         if j["kind"] == "train" and m.get("category") == cat and model_ok(m.get("model")) == model:
             try:
-                return int((m.get("request") or {}).get("epochs") or BASES[model]["epochs"])
+                return int((m.get("request") or {}).get("epochs") or base_cfg(model)["epochs"])
             except (TypeError, ValueError):
                 break
-    return BASES[model]["epochs"]
+    return base_cfg(model)["epochs"]
 
 
 def sdxl_ready() -> bool:
-    """The SDXL base model is there, whole (a download in progress is smaller)."""
-    f = setting_path("comfy_dir") / "models" / "checkpoints" / "sd_xl_base_1.0.safetensors"
-    return f.is_file() and f.stat().st_size > 6_000_000_000
+    """The SDXL base model is there, whole (kept for the pages that ask for it by name)."""
+    return base_ready("sdxl")
 
 
 def lora_dir() -> Path:
@@ -1316,7 +1335,14 @@ def lora_created(f: Path, rec: dict | None = None) -> float:
 def lora_info(name: str, rec: dict | None = None) -> dict:
     """One LoRA file in ComfyUI: there or not, and where it came from when the app installed it."""
     f = lora_dir() / name
-    out: dict[str, Any] = {"name": name, "installed": f.is_file(), "xl": "_xl" in Path(name).stem}
+    base = base_of_lora(name)
+    out: dict[str, Any] = {
+        "name": name,
+        "installed": f.is_file(),
+        "xl": base["id"] == "sdxl",
+        "base": base["id"],
+        "base_label": base["label"],
+    }
     if not out["installed"]:
         return out
     st = f.stat()
@@ -1467,7 +1493,9 @@ OWN_ACCOUNT_API = {
     "/api/auth/password",
     "/api/auth/logout",
 }  # all a user who must change their password may use
-ADMIN_ONLY = re.compile(r"^/api/(settings$|storage(/|$)|comfy/|updates(/|$)|train/setup-sdxl$|users(?!/names$))")
+ADMIN_ONLY = re.compile(
+    r"^/api/(settings$|storage(/|$)|bases/(add$|[a-z0-9]+/(download|remove)$)|comfy/|updates(/|$)|train/setup-sdxl$|users(?!/names$))"
+)
 
 
 @app.middleware("http")
@@ -1929,6 +1957,7 @@ def api_catalog():
             "created": r["created"],
             "epoch": r["epoch"],
             "final": r["final"],
+            "base": r["base"],
         }
         for n, r in sorted(rows.items())
         if lora_allowed(r["model"])
@@ -1938,6 +1967,10 @@ def api_catalog():
         "projects": [x["name"] for x in project_list() if x["name"]],
         "sources": sources(),
         "speed": speed(),
+        "bases": [
+            {k: b[k] for k in ("id", "label", "arch", "res", "suffix", "builtin")} | {"installed": base_ready(b["id"])}
+            for b in all_bases().values()
+        ],
         "gpu_mb": gpu_memory_mb(),
         "loras": loras,
         "settings": settings() if is_admin() else {},
@@ -2423,6 +2456,9 @@ def api_train(cat: str, model: str = "sd15"):
     model = model_ok(model)
     info = train_info(cat, model)
     info["sdxl_ready"] = sdxl_ready()
+    info["base"] = {k: v for k, v in base_cfg(model).items() if k not in ("url", "sha256")}
+    info["base"]["downloadable"] = bool(base_cfg(model).get("url"))
+    info["base_ready"] = base_ready(model)
     with _lock:
         jobs = [
             JOBS.view(j)
@@ -2461,11 +2497,11 @@ async def api_train_start(cat: str, request: Request):
     model = model_ok(b.get("model"))
     if not train_info(cat, model)["dataset"]["exists"]:
         raise HTTPException(400, "build the training set first")
-    if model == "sdxl" and not sdxl_ready():
+    if not base_ready(model):
         raise HTTPException(
             400,
-            "the SDXL model is not downloaded yet: click Download it at the top of the page, "
-            "wait for that job to finish (Jobs), then train",
+            f"the {base_cfg(model)['label']} base model is not downloaded yet: download it (Train page or Base "
+            "models), wait for that job to finish (Jobs), then train",
         )
     env = {"CATEGORY": cat, "MODEL": model}
     for key, kind in (("EPOCHS", int), ("DIM", int), ("LR", float)):
@@ -2473,7 +2509,7 @@ async def api_train_start(cat: str, request: Request):
             env[key] = str(body_get(b, key.lower(), None, kind))
     if b.get("precision") in ("auto", "no", "fp16", "bf16"):
         env["PRECISION"] = b["precision"]
-    title = f"Training: {mcfg['label']}" + (" (SDXL)" if model == "sdxl" else "")
+    title = f"Training: {mcfg['label']}" + ("" if model == "sd15" else f" ({base_cfg(model)['label']})")
     return JOBS.submit(
         "train",
         title,
@@ -2492,7 +2528,7 @@ async def api_train_start(cat: str, request: Request):
 def submit_previews(cat: str, model: str, epochs: list[int] | None = None, prompts: int = PREVIEW_PROMPTS) -> dict:
     """A job rendering the training run's missing previews (pxpreviews.sh) in the GPU lane."""
     mcfg = model_cfg(cat)
-    out = setting_path("lora_home") / cat / ("output" + BASES[model]["suffix"])
+    out = setting_path("lora_home") / cat / ("output" + base_cfg(model)["suffix"])
     if not any(out.glob("*.safetensors")):
         raise HTTPException(400, "no checkpoint to render: train this model first")
     env = {
@@ -2505,7 +2541,7 @@ def submit_previews(cat: str, model: str, epochs: list[int] | None = None, promp
         env["EPOCHS"] = ",".join(str(int(e)) for e in sorted(set(epochs)))
     return JOBS.submit(
         "previews",
-        f"Previews: {mcfg['label']}" + (" (SDXL)" if model == "sdxl" else ""),
+        f"Previews: {mcfg['label']}" + ("" if model == "sd15" else f" ({base_cfg(model)['label']})"),
         [str(SCRIPTS / "pxpreviews.sh")],
         env=env,
         meta={"category": cat, "model": model},
@@ -2536,7 +2572,7 @@ def follow_up(job: dict) -> None:
 
 @app.post("/api/train/{cat}/previews")
 async def api_train_previews(cat: str, request: Request):
-    """Renders the previews a run is missing. Body: {"model": "sd15"|"sdxl", "epochs": [2, 4] (default: all),
+    """Renders the previews a run is missing. Body: {"model": a base's id (sd15, sdxl...), "epochs": [2, 4] (default: all),
     "prompts": 2}."""
     b = await request.json()
     model = model_ok(b.get("model"))
@@ -2547,14 +2583,132 @@ async def api_train_previews(cat: str, request: Request):
 @app.post("/api/train/setup-sdxl")
 def api_setup_sdxl():
     """Downloads the SDXL base model (about 7 GB) with train_lora.sh setup."""
+    return start_base_download("sdxl")
+
+
+# ---- base models: the checkpoints LoRAs are trained on and rendered with (scripts/pxbases.py)
+
+
+def base_download_job(bid: str) -> dict | None:
+    """The newest download job of a base: queued, running, or the last one that ended."""
+    with _lock:
+        jobs = sorted(JOBS.jobs.values(), key=lambda j: -j["created"])
+    return next((JOBS.view(j) for j in jobs if j["kind"] == "setup" and j["meta"].get("base") == bid), None)
+
+
+def base_busy(bid: str) -> bool:
+    """A download of the base, or a training or preview render with it, is queued or running."""
+    with _lock:
+        return any(
+            j["status"] in ("queued", "running")
+            and (j["meta"].get("base") == bid or (j["kind"] in ("train", "previews") and j["meta"].get("model") == bid))
+            for j in JOBS.jobs.values()
+        )
+
+
+@app.get("/api/bases")
+def api_bases():
+    """Every base model: installed or not, its size, the LoRA files and the models trained on it, its download."""
+    ckpt = checkpoints_dir()
+    loras = [f.name for f in sorted(lora_dir().glob("*.safetensors"))] if lora_dir().is_dir() else []
+    home = setting_path("lora_home")
+    rows = []
+    for b in all_bases().values():
+        f, part = ckpt / b["file"], ckpt / (b["file"] + ".part")
+        trained = sorted(
+            d.parent.name
+            for d in home.glob(f"*/output{b['suffix']}")
+            if (d.parent / "model.json").is_file() and any(d.glob("*.safetensors"))
+        )
+        rows.append(
+            {
+                **{k: v for k, v in b.items() if k != "sha256"},
+                "installed": base_ready(b["id"]),
+                "bytes": f.stat().st_size if f.is_file() else 0,
+                "partial": part.stat().st_size if part.is_file() else 0,
+                "loras": [n for n in loras if base_of_lora(n)["id"] == b["id"]],
+                "trained": trained,
+                "download": base_download_job(b["id"]),
+                "busy": base_busy(b["id"]),
+            }
+        )
+    return {
+        "bases": rows,
+        "found": pxbases.scan(str(home), str(ckpt)),
+        "dir": str(ckpt),
+        "dir_ok": ckpt.is_dir(),
+        **disk_info(ckpt),
+    }
+
+
+def start_base_download(bid: str) -> dict:
+    b = base_cfg(bid)
+    if b["id"] != bid:
+        raise HTTPException(404, "no such base model")
+    if base_ready(bid):
+        raise HTTPException(400, f"{b['label']} is already installed")
+    if base_busy(bid):
+        raise HTTPException(409, f"{b['label']} is being downloaded already")
+    if not b.get("url"):
+        raise HTTPException(400, f"{b['label']} has no download address: put {b['file']} in {checkpoints_dir()}")
     return JOBS.submit(
         "setup",
-        "Download the SDXL model",
-        [str(SCRIPTS / "train_lora.sh"), "setup"],
+        f"Download the {b['label']} base model",
+        [str(SCRIPTS / "pxbases.py"), "fetch", bid],
         lane="cpu",
-        env={"MODEL": "sdxl"},
-        meta={"model": "sdxl"},
+        meta={"base": bid, "model": bid},
     )
+
+
+@app.post("/api/bases/add")
+async def api_bases_add(request: Request):
+    """Registers a base. Body: {"file": "name.safetensors"} for a checkpoint already in ComfyUI (its architecture is
+    read from the file), or {"url": "https://...", "file": "name.safetensors", "arch": "sd15"|"sdxl", "sha256": "..."}
+    for one to download; "label" and "id" are optional, "download": true starts the download."""
+    b = await request.json()
+    try:
+        row = pxbases.register(
+            file=str(b.get("file", "")).strip(),
+            arch=b.get("arch") or None,
+            base_id=(b.get("id") or "").strip() or None,
+            label=(b.get("label") or "").strip() or None,
+            url=(b.get("url") or "").strip() or None,
+            sha256=(b.get("sha256") or "").strip() or None,
+            size=body_get(b, "size", None, int),
+            home=str(setting_path("lora_home")),
+            ckpt_dir=str(checkpoints_dir()),
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    job = start_base_download(row["id"]) if b.get("download") and row.get("url") else None
+    return {"base": row, "job": job}
+
+
+@app.post("/api/bases/{bid}/download")
+def api_base_download(bid: str):
+    return start_base_download(bid)
+
+
+@app.post("/api/bases/{bid}/remove")
+async def api_base_remove(bid: str, request: Request):
+    """Unregisters a base; {"delete_file": true} erases its checkpoint too. Refused while a LoRA file was made with
+    it or a job uses it. SD 1.5 and SDXL are always listed: for them only the file goes."""
+    try:
+        b = await request.json()
+    except ValueError:
+        b = {}
+    if base_busy(bid):
+        raise HTTPException(409, "a download or a training with this base is queued or running")
+    try:
+        return pxbases.unregister(
+            bid,
+            bool(b.get("delete_file")),
+            str(lora_dir()),
+            str(setting_path("lora_home")),
+            str(checkpoints_dir()),
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
 
 
 @app.put("/api/train/{cat}/caption")
@@ -2854,8 +3008,8 @@ def lora_rows(everything: bool = False, counts: bool = True) -> list[dict]:
     used = lora_results_count() if counts else {}  # (reading every job.txt of the results is the slow part)
     defaults = {}
     for mid, m in models.items():
-        defaults[m["trigger"] + ".safetensors"] = (mid, "SD 1.5")
-        defaults[m["trigger"] + "_xl.safetensors"] = (mid, "SDXL")
+        for b in all_bases().values():
+            defaults[m["trigger"] + b["suffix"] + ".safetensors"] = (mid, b["label"])
     gal: dict[str, int] = {}
     ids = ACCOUNTS._ids().get("lora", {})
     by_id = {i: n for n, i in ids.items()}
@@ -2868,7 +3022,8 @@ def lora_rows(everything: bool = False, counts: bool = True) -> list[dict]:
         model = info.get("model") or lora_guess_model(f.name, models)
         epoch, final = info.get("epoch"), info.get("final")
         if "checkpoint" not in info:  # copied outside the app: read what the name says
-            em = re.search(r"_e(\d+)(?:_xl)?$", f.stem) or re.search(r"-(\d+)$", f.stem)
+            sfxs = "|".join(re.escape(b["suffix"]) for b in all_bases().values() if b["suffix"])
+            em = re.search(rf"_e(\d+)(?:{sfxs})?$", f.stem) or re.search(r"-(\d+)$", f.stem)
             epoch = int(em.group(1)) if em else None
         d = defaults.get(f.name)
         if not everything and not lora_allowed(model):
@@ -2881,7 +3036,7 @@ def lora_rows(everything: bool = False, counts: bool = True) -> list[dict]:
                 "created": info["created"],
                 "model": model,
                 "model_label": models.get(model, {}).get("label", ""),
-                "base": "SDXL" if info["xl"] else "SD 1.5",
+                "base": info["base_label"],
                 "epoch": epoch,
                 "final": bool(final),
                 "known": "checkpoint" in info,
@@ -2928,7 +3083,8 @@ def lora_file(name: str, write: bool = True) -> Path:
 
 @app.post("/api/loras/use")
 async def api_loras_use(request: Request):
-    """Installs a LoRA file as its model's default (<trigger>.safetensors, or <trigger>_xl.safetensors for SDXL)."""
+    """Installs a LoRA file as its model's default (<trigger>.safetensors, or <trigger>_xl.safetensors for SDXL,
+    <trigger>_<id>.safetensors for another base)."""
     b = await request.json()
     src = lora_file(b.get("name", ""))
     row = next((r for r in lora_rows(True, counts=False) if r["name"] == src.name), None)
@@ -2937,7 +3093,7 @@ async def api_loras_use(request: Request):
     if mid not in models:
         raise HTTPException(400, "Which model is this LoRA for? Its name does not tell.")
     need("model", mid, True)
-    dst = models[mid]["trigger"] + ("_xl" if "_xl" in src.stem else "") + ".safetensors"
+    dst = models[mid]["trigger"] + base_of_lora(src.name)["suffix"] + ".safetensors"
     if dst == src.name:
         raise HTTPException(400, "This LoRA is already the one in use.")
     meta = {k: row[k] for k in ("epoch", "final", "checkpoint", "trained")} if row and row["known"] else {}
@@ -2950,7 +3106,9 @@ async def api_loras_rename(request: Request):
     b = await request.json()
     src = lora_file(b.get("name", ""))
     dst = lora_dir() / lora_filename(b.get("to", ""))
-    reserved = {m["trigger"] + sfx + ".safetensors" for m in model_triggers().values() for sfx in ("", "_xl")}
+    reserved = {
+        m["trigger"] + b["suffix"] + ".safetensors" for m in model_triggers().values() for b in all_bases().values()
+    }
     if src.name in reserved:
         raise HTTPException(400, "This is the LoRA a model generates with: install another one with Use instead.")
     if dst.name in reserved:
@@ -3527,8 +3685,8 @@ async def api_model_sprites(mid: str, request: Request):
 def api_model_check(mid: str, base: str = "sd15", epochs: int = 0):
     """What stands between the model and good sprites (pxmodel.check): findings, the worst first. Reads only."""
     m = model_cfg(mid, write=False)
-    if base not in BASES:
-        raise HTTPException(400, "base is sd15 or sdxl")
+    if base not in all_bases():
+        raise HTTPException(400, "unknown base model")
     found = pm().check(m, base, max(0, min(200, epochs)))
     return {"findings": found, "problems": sum(1 for f in found if f["level"] == "problem")}
 

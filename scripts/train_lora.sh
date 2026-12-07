@@ -4,6 +4,7 @@
 # precision is chosen from the GPU's generation (PRECISION=auto).
 #
 #   train_lora.sh setup      once: sd-scripts + its own Python env + the SD 1.5 model
+#                            (and the base named by MODEL, if it is another one)
 #   train_lora.sh dataset    the training set of $CATEGORY's model (pxmodel.py dataset)
 #   train_lora.sh train      the training itself (about 1 to 2 hours with SD 1.5)
 #   train_lora.sh install [CHECKPOINT]
@@ -14,16 +15,18 @@
 #
 # A model (made in the web app, or from a template set with
 # "pxmodel.py init-defaults") lives in $PX_LORA_HOME/<model>/: model.json, sprites/, dataset/,
-# output/ (dataset_xl/, output_xl/ for SDXL). Its sprites come from the web
+# output/ (dataset_xl/, output_xl/ for SDXL, dataset_<id>/, output_<id>/ for another base). Its sprites come from the web
 # app (upload, import) or "pxmodel.py import <model>"; the training set is
 # made from them on the model's groups and kinds, and the preview prompts
 # from its groups.
 #
 # Environment (defaults in brackets):
 #   CATEGORY  the model id                            (required)
-#   MODEL     sd15 (512 px, about 1 h 30) or sdxl (1024 px: twice the
-#             detail per sprite pixel, several hours, LoRA named <trigger>_xl;
-#             run "MODEL=sdxl train_lora.sh setup" once to fetch SDXL)  [sd15]
+#   MODEL     a base model's id (pxbases.py list): sd15 (512 px, about 1 h 30),
+#             sdxl (1024 px: twice the detail per sprite pixel, several hours,
+#             LoRA named <trigger>_xl; run "MODEL=sdxl train_lora.sh setup"
+#             once to fetch SDXL), or a base added on the Base models page
+#             (LoRA named <trigger>_<id>)  [sd15]
 #   PX_INPUT  [$SG_DATA/input]    PX_GAME  [$SG_DATA/game]   (imports; SG_DATA [~/sprites])
 #   PX_LORA_HOME  where everything lives     [~/lora]
 #   COMFY     ComfyUI folder                 [~/ComfyUI]
@@ -42,11 +45,11 @@ COMFY="${COMFY:-$HOME/ComfyUI}"
 SD="$HOME_DIR/sd-scripts"
 VENV="$HOME_DIR/venv"
 MODEL="${MODEL:-sd15}"
-case "$MODEL" in
-sd15) BASE="$COMFY/models/checkpoints/v1-5-pruned-emaonly.safetensors" RES=512 SUFFIX="" ;;
-sdxl) BASE="$COMFY/models/checkpoints/sd_xl_base_1.0.safetensors" RES=1024 SUFFIX="_xl" ;;
-*) echo "unknown MODEL: $MODEL (sd15, sdxl)" >&2; exit 2 ;;
-esac
+# The base model's file, size, suffix and defaults come from the registry (pxbases.py).
+base_env="$(python3 -W ignore "$HERE/pxbases.py" env "$MODEL")" || exit 2
+eval "$base_env"
+# shellcheck disable=SC2154  # set by the eval above
+BASE="$BASE_PATH" RES="$BASE_RES" SUFFIX="$BASE_SUFFIX" ARCH="$BASE_ARCH" DEF_EPOCHS="$BASE_EPOCHS" DEF_DIM="$BASE_DIM"
 export PX_LORA_HOME="$HOME_DIR" PX_INPUT PX_GAME
 model_py() { # pxmodel.py with the training environment's Python (Pillow, numpy)
 	local py="$VENV/bin/python"
@@ -61,7 +64,6 @@ fi
 NAME="$TRIGGER$SUFFIX"          # pxunit, or pxunit_xl for SDXL
 DATA="$HOME_DIR/$CATEGORY/dataset$SUFFIX"
 OUT="$HOME_DIR/$CATEGORY/output$SUFFIX"
-if [ "$MODEL" = sdxl ]; then DEF_EPOCHS=8 DEF_DIM=16; else DEF_EPOCHS=12 DEF_DIM=32; fi
 EPOCHS="${EPOCHS:-$DEF_EPOCHS}" REPEATS="${REPEATS:-0}" DIM="${DIM:-$DEF_DIM}" LR="${LR:-1e-4}"
 PRECISION="${PRECISION:-auto}"
 
@@ -104,17 +106,8 @@ setup() {
 	fi
 	(cd "$SD" && "$VENV/bin/pip" install -r requirements.txt)
 	"$VENV/bin/pip" install numpy pillow scipy
-	if [ "$MODEL" = sdxl ] && [ ! -f "$BASE" ]; then
-		echo "downloading the SDXL base model (about 7 GB) into $BASE"
-		curl -L --fail -o "$BASE" \
-			https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/sd_xl_base_1.0.safetensors
-	fi
-	local sd15="$COMFY/models/checkpoints/v1-5-pruned-emaonly.safetensors"
-	if [ ! -f "$sd15" ]; then
-		echo "downloading the SD 1.5 base model (about 4 GB) into $sd15"
-		curl -L --fail -o "$sd15" \
-			https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5/resolve/main/v1-5-pruned-emaonly.safetensors
-	fi
+	python3 "$HERE/pxbases.py" fetch sd15
+	if [ "$MODEL" != sd15 ]; then python3 "$HERE/pxbases.py" fetch "$MODEL"; fi
 	"$VENV/bin/python" -c 'import torch; print("CUDA:", torch.cuda.is_available(), torch.cuda.get_device_name(0))'
 }
 
@@ -154,8 +147,8 @@ train() {
 	sample_prompts >"$OUT/sample_prompts.txt"
 	cd "$SD"
 	local prec
-	prec="$(pick_precision "$MODEL")"
-	[ "$MODEL" = sdxl ] && [ "$prec" = no ] && prec=fp16
+	prec="$(pick_precision "$ARCH")"
+	[ "$ARCH" = sdxl ] && [ "$prec" = no ] && prec=fp16
 	echo "GPU compute capability $(gpu_capability), precision: $prec"
 	local common=(
 		--pretrained_model_name_or_path "$BASE"
@@ -172,7 +165,7 @@ train() {
 		--logging_dir "$OUT/logs"
 	)
 	local samples=(--sample_prompts "$OUT/sample_prompts.txt" --sample_every_n_epochs 2 --sample_sampler euler_a)
-	if [ "$MODEL" = sdxl ]; then
+	if [ "$ARCH" = sdxl ]; then
 		# SDXL: only the UNet is trained, the text encoders' outputs are
 		# computed once, Adafactor (small optimiser state). Mixed precision
 		# alone keeps the UNet's weights in fp32 (about 10 GB): below 16 GB the

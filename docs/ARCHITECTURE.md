@@ -34,6 +34,8 @@ scripts/
   pxtool.py      images: pixel grid, init images, render clean-up (post),
                  colour words, palettes (tune, relight, snap, match, extract,
                  auto-tune, export), sheets
+  pxbases.py     base models: the registry (SD 1.5, SDXL, and the ones in `$PX_LORA_HOME/.bases.json`),
+                 architecture read from a checkpoint's header, add / fetch / remove, LoRA name -> base
   pxcomfy.py     one ComfyUI job: workflow JSON, uploads, polling, download
   pxmake.sh      one generation: prompt from pxmodel, init image, pxcomfy,
                  post per render, job.txt
@@ -53,6 +55,7 @@ scripts/
 | `$PX_LORA_HOME/<model>/dataset[_xl]/` | training set: `img/<times>_<trigger>/` images and captions (one folder per number of times its images are seen in an epoch: several when the set is balanced), `sheet.png`, `captions.csv` |
 | `$PX_LORA_HOME/<model>/output[_xl]/` | training runs: `<trigger>-0000NN.safetensors`, `sample/`, `logs/`, `sample_prompts.txt` |
 | `$PX_LORA_HOME/.palettes/<id>.json` | palettes |
+| `$PX_LORA_HOME/.bases.json` | the base models added beyond SD 1.5 and SDXL (below) |
 | `$PX_LORA_HOME/.templates/*.json` | extra template sets |
 | `$PX_LORA_HOME/.deleted/` | deleted models |
 | `$COMFY/models/loras/<trigger>[_xl].safetensors` | the LoRA generation uses; extra ones `<trigger>_<name>.safetensors` |
@@ -75,6 +78,18 @@ field is migrated there (for example `colour_words: "ship"` became
 `weights` (pixels each colour covered, optional), `tune` (`hue`,
 `saturation`, `brightness`, `contrast`, `light`), `mode` (`tune`, `snap`,
 `match`), `words` (name the colours in the prompt), `source`.
+
+**Base models** (`.bases.json`): `{"bases": [{id, label, arch, file, url?, sha256?, size?}]}`. `arch` (`sd15` or
+`sdxl`) decides the render size (512, 1024), the training script, epochs (12, 8) and rank (32, 16); `file` is the
+checkpoint's name in ComfyUI's `models/checkpoints`. The built-in `sd15` (suffix `""`) and `sdxl` (`_xl`) are not
+in the file. A registered base has the suffix `_<id>` (`ID_RE`: 2 to 16 lowercase letters or digits; `xl`, `sd`,
+`none`, `final`, `all` are reserved) that ends its LoRA names and training folders (`<trigger>_<id>.safetensors`,
+`dataset_<id>/`, `output_<id>/`). `pxbases.lora_base(name)` finds a LoRA's base: the longest suffix that is a
+whole `_word` of the name (so `unit_e8_xl` and the archived `unit_xl_1733000000` are SDXL), else SD 1.5.
+`pxbases.py env <id>` prints the shell variables `train_lora.sh` and `pxpreviews.sh` read; `pxmake.sh` asks
+`pxbases.py for-lora` for the checkpoint and size. `fetch` writes `<file>.part` (resumes with a Range request),
+checks the sha256 and the architecture, then renames. Routes: `GET /api/bases`, `POST /api/bases/add`,
+`/api/bases/<id>/download`, `/api/bases/<id>/remove` (the last three administrator-only).
 
 **job.txt**: first line `key=value` pairs (`name model group kind lora res
 mask init denoise size refs palette fill tile edge`), then `prompt:`, `negative:`,

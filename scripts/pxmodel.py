@@ -8,7 +8,7 @@ A model lives in $PX_LORA_HOME/<id>/ (default ~/lora/<id>/):
   sprites/     the sprites it learns from (uploaded, or imported from a
                source folder); also what a batch remasters
   dataset/, output/            SD 1.5 training set and training output
-  dataset_xl/, output_xl/      the same for SDXL
+  dataset_xl/, output_xl/      the same for SDXL (dataset_<id>/, output_<id>/: another base, see pxbases.py)
 
 model.json:
 
@@ -75,7 +75,7 @@ background".
   pxmodel.py preview-plan <model> --out DIR --name N   the preview renders a run is missing (TSV)
   pxmodel.py prompt <model> --group G [--kind K] [--extra TEXT] [--colours TEXT]
                   [--refs-kind K] [--exclude FILE] [--palette P]   prompt, refs and size, as JSON
-  pxmodel.py check <model> [--base sd15|sdxl] [--epochs N] [--json]   what stands between it and good sprites
+  pxmodel.py check <model> [--base sd15|sdxl|<id>] [--epochs N] [--json]   what stands between it and good sprites
   pxmodel.py batch-list <model> [--groups a,b] [--kinds a,b]
   pxmodel.py invent-list <model> [--groups a,b] [--kinds a,b]
 """
@@ -96,6 +96,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import contextlib
 
+import pxbases  # noqa: E402
 import pxtool  # noqa: E402
 
 GREEN = (0, 255, 0)
@@ -875,7 +876,7 @@ def invent_list(m, groups=None, kinds=None):
 
 # ---------------------------------------------------------------- check
 
-RENDER = {"sd15": 512, "sdxl": 1024}
+RENDER = {k: v["res"] for k, v in pxbases.ARCHS.items()}  # render size per architecture
 GOOD_SCALE = 6  # render pixels per sprite pixel from which a model draws clean pixels (it draws 8 px features)
 MIN_SCALE = 4  # below this, sprite pixels are smaller than what the model can draw: noise
 MANY_STEPS = 6000  # a style LoRA is usually learned in 1500 to 4000 steps
@@ -901,10 +902,11 @@ def kind_scale(m, kind, res=512):
 
 def check(m, base="sd15", epochs=0):
     """What stands between this model and good sprites, as a list of findings, the worst first:
-    {level: "problem" | "advice" | "ok", topic, text, fix}. Nothing is changed. base: sd15 or sdxl;
-    epochs: the epochs a training would run (0: the usual ones)."""
-    res = RENDER.get(base, 512)
-    epochs = int(epochs or (8 if base == "sdxl" else 12))
+    {level: "problem" | "advice" | "ok", topic, text, fix}. Nothing is changed. base: a base model's id
+    (sd15, sdxl or one registered with pxbases.py); epochs: the epochs a training would run (0: the usual ones)."""
+    b = pxbases.get(base, HOME) or pxbases.get("sd15", HOME)
+    res = b["res"]
+    epochs = int(epochs or b["epochs"])
     out = []
 
     def add(level, topic, text, fix=""):
@@ -1078,7 +1080,7 @@ def main():
     p.add_argument("--kinds", default="")
     p = sub.add_parser("check")
     p.add_argument("model")
-    p.add_argument("--base", default="sd15", choices=sorted(RENDER))
+    p.add_argument("--base", default="sd15", choices=sorted(pxbases.bases(HOME)))
     p.add_argument("--epochs", type=int, default=0)
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("invent-list")

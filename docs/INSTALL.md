@@ -204,7 +204,14 @@ own with chosen users or with everyone (see [GUIDE.md](GUIDE.md)).
 **SDXL** is optional: the Train page downloads it (about 7 GB) when you
 choose it, or `MODEL=sdxl train_lora.sh setup` as the user.
 
-## 6. Settings
+## 6. Base models
+
+SD 1.5 is fetched by `train_lora.sh setup` (the installer runs it); SDXL on demand from the Train or Base models
+page. Other SD 1.5 or SDXL checkpoints are added on the **Base models** page, or on the command line
+(`pxbases.py add <file>`, `pxbases.py add --url https://... --file name.safetensors --arch sd15`,
+`pxbases.py fetch <id>`).
+
+## 7. Settings
 
 The Settings page holds the folders, ComfyUI's address and how long the bin
 (30 days) and the temporary files (7 days) are kept; environment variables
@@ -232,7 +239,7 @@ LoRA file and its strength for one `pxmake.sh` run), `PX_CKPT` and `PX_RES`
 (the base model and its size), `PX_HIRES` and `PX_HIRES_DENOISE` (a second
 pass at a larger size). Each script's `-h` says how it uses them.
 
-## 7. Moving to another machine
+## 8. Moving to another machine
 
 Keep `~/lora/` (models, training runs, palettes), the installed LoRAs in
 `~/ComfyUI/models/loras/`, and `~/.spritegen-web/settings.json`. Install
