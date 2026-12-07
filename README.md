@@ -112,7 +112,7 @@ Each script prints its options with `-h` (or at the top of the file).
 
 ```
 scripts/        command-line tools (Python 3, Bash)
-webapp/         the web app: app.py (FastAPI), storage.py, accounts.py, auth_routes.py, users_cli.py, run.sh, static/ (HTML, CSS, app.js, accounts.js, palette.js, markdown.js)
+webapp/         the web app: app.py (FastAPI), storage.py, accounts.py, auth_routes.py, users_cli.py, run.sh, static/ (HTML, CSS, app.js and pages-*.js, main.js, accounts.js, palette.js, markdown.js)
 docs/           installation, user guide, architecture
 tests/          pytest suite (no GPU needed)
 VERSION         the current version

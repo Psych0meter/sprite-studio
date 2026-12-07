@@ -651,9 +651,12 @@ def test_transitions_preview_and_job(client, env):
 def test_every_menu_entry_has_a_page_and_the_login_page_uses_the_shared_css():
     static = Path(__file__).resolve().parent.parent / "webapp" / "static"
     html = (static / "index.html").read_text()
-    js = (static / "app.js").read_text()
+    js = "".join(f.read_text() for f in sorted(static.glob("*.js")))
     for route in re.findall(r'data-route="([a-z]*)"', html):
         assert (f"routes.{route} =" in js) if route else 'routes[""]' in js, route
     assert "<style" not in (static / "login.html").read_text()
+    for src in re.findall(r'<script src="([^"]+)"', html):
+        assert (static / src).is_file(), src
+    assert html.rindex("main.js") > html.rindex("pages-system.js") > html.rindex("app.js")  # (main.js starts the page last)
     for cls in re.findall(r'class: "(?:[^"]* )?((?:mt|mb)-\d)(?: [^"]*)?"', js):
         assert f".{cls} " in (static / "app.css").read_text(), cls

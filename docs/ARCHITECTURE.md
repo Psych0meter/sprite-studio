@@ -23,7 +23,7 @@ and the main algorithms. For contributors; users want [GUIDE.md](GUIDE.md).
 ## 2. Components
 
 ```
-webapp/static/   index.html, login.html, app.css, app.js   single-page app (hash routing)
+webapp/static/   index.html, login.html, app.css, app.js, pages-*.js, main.js   single-page app (hash routing)
                  palette.js                        palette arithmetic (mirrors pxtool.py)
                  markdown.js                       release notes (Markdown) read into a tree
 webapp/app.py    FastAPI: REST API, job queue, file serving, settings
@@ -373,7 +373,7 @@ The stored `previews` list is unchanged (`"prompt --n words to avoid"`).
   and `SG_MAX_CPU_JOBS_PER_USER` (4) CPU jobs running, so one person cannot
   fill the queue for the others. The
   logs of jobs that fell off the 300 kept are deleted after a day.
-- **Front end**: `app.js`, `accounts.js` (the account menu, Users page, Share dialog), `palette.js` and `markdown.js` (the part of Markdown that release notes use, read into a tree that `app.js` builds with `h()`: nothing is inserted as HTML, only http(s) links are kept; run by `tests/test_markdown_js.py` in Node), a small `h()` element helper, one route
+- **Front end**: `app.js` (helpers, shared state, status bar, sprite and palette widgets, jobs panel, router), `pages-create.js` (Overview, Generate, Transitions), `pages-results.js` (Results, Compare, Gallery), `pages-models.js` (Train, Batch, Compare LoRAs, LoRA files, Models, Base models), `pages-palettes.js`, `pages-system.js` (Jobs, Settings, Storage, Users, Updates) and `main.js` (starts the page): plain scripts that `index.html` loads in this order and that share one global scope, each page file only defining `routes.<name>`; `accounts.js` (the account menu, Users page, Share dialog), `palette.js` and `markdown.js` (the part of Markdown that release notes use, read into a tree that `app.js` builds with `h()`: nothing is inserted as HTML, only http(s) links are kept; run by `tests/test_markdown_js.py` in Node), a small `h()` element helper, one route
   function per page, in-app dialogs (`askText`, `askConfirm`); no global
   build or framework.
 - **Live views**: every view that keeps itself up to date (the status bar,
