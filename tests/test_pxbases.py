@@ -147,3 +147,49 @@ def test_training_with_a_base_that_is_not_downloaded_is_refused(client, env):
     assert info["model"] == "dream" and info["name"] == "pxunit_dream" and info["base_ready"] is True
     assert info["data_dir"].endswith("dataset_dream")
     assert client.get("/api/train/units?model=nope").json()["model"] == "sd15"
+
+
+def test_a_hugging_face_page_address_becomes_the_file_address():
+    page = "https://huggingface.co/someone/repo/blob/main/model.safetensors"
+    assert pxbases.normalise_url(page) == "https://huggingface.co/someone/repo/resolve/main/model.safetensors"
+    other = "https://example.org/blob/model.safetensors"
+    assert pxbases.normalise_url(other) == other
+
+
+def _serve(monkeypatch, body, seen):
+    import io
+
+    class Reply(io.BytesIO):
+        status = 200
+        headers = {"Content-Length": str(len(body))}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(
+        pxbases.urllib.request, "urlopen", lambda req, timeout=0: seen.append(req.full_url) or Reply(body)
+    )
+
+
+def _row(home, url):
+    return pxbases.register(file="x.safetensors", arch="sd15", base_id="xbase", label="X", url=url)
+
+
+def test_a_download_that_is_not_a_checkpoint_says_what_it_is(home, monkeypatch, tmp_path):
+    seen = []
+    row = _row(home, "https://huggingface.co/a/b/blob/main/x.safetensors")
+    assert "/resolve/" in row["url"]  # (stored as the file address)
+    page = b"<!doctype html><html>a web page</html>"
+    _serve(monkeypatch, page, seen)
+    with pytest.raises(SystemExit) as e:
+        pxbases.fetch(row, ckpt_dir=str(tmp_path / "ck"))
+    assert "web page" in str(e.value) and not (tmp_path / "ck" / "x.safetensors.part").exists()
+    header = json.dumps({"lora_unet_a.lora_down.weight": {"dtype": "F16", "shape": [1], "data_offsets": [0, 2]}})
+    lora = len(header).to_bytes(8, "little") + header.encode() + b"\0\0" + b"\0" * (1 << 20)
+    _serve(monkeypatch, lora, seen)
+    with pytest.raises(SystemExit) as e:
+        pxbases.fetch(row, ckpt_dir=str(tmp_path / "ck"))
+    assert "is a LoRA" in str(e.value) and not (tmp_path / "ck" / "x.safetensors").exists()

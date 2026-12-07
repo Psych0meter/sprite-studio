@@ -147,6 +147,35 @@ def sniff_arch(path):
     return None
 
 
+def normalise_url(url):
+    """A Hugging Face page address (.../blob/...) becomes the file's own address (.../resolve/...): the first is a
+    web page, only the second is the file. Other addresses are returned as they are."""
+    u = urllib.parse.urlparse(url or "")
+    if u.hostname in ("huggingface.co", "www.huggingface.co") and re.match(r"^/[^/]+/[^/]+/blob/", u.path):
+        return urllib.parse.urlunparse(u._replace(path=u.path.replace("/blob/", "/resolve/", 1)))
+    return url
+
+
+def not_a_checkpoint(path, label):
+    """A sentence saying what a downloaded file that is not the expected checkpoint is, so the user knows what to do."""
+    head, keys = b"", []
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(8)
+            n = int.from_bytes(head, "little")
+            keys = list(json.loads(fh.read(n)).keys()) if 2 <= n <= 100_000_000 else []
+    except (OSError, ValueError):
+        pass
+    if head.lstrip()[:1] == b"<" or (not keys and os.path.getsize(path) < 1 << 20):
+        return (
+            "the address gave a web page, not the file. Use the file's own download address "
+            "(on Hugging Face: the Download link, which contains /resolve/, not /blob/)"
+        )
+    if any(k.startswith(("lora_unet", "lora_te", "lora_down", "transformer.")) or ".lora_" in k for k in keys[:200]):
+        return "it is a LoRA, not a checkpoint: put it in ComfyUI's models/loras and pick it on the Generate page"
+    return f"it is not a {label} checkpoint"
+
+
 def scan(home=None, ckpt_dir=None):
     """Checkpoints in ComfyUI that are not registered: [{file, bytes, arch}] (arch None when not supported)."""
     d = ckpt_dir or comfy_ckpt_dir()
@@ -187,6 +216,7 @@ def register(
     if arch not in ARCHS:
         raise ValueError("arch: sd15 or sdxl")
     if url:
+        url = normalise_url(url)
         host = urllib.parse.urlparse(url).hostname or ""
         if not url.startswith("https://") or not host:
             raise ValueError("the address must start with https://")
@@ -271,7 +301,7 @@ def fetch(base, ckpt_dir=None, out=sys.stdout):
     if os.path.isfile(dst) and installed(base, d):
         print(f"{base['label']} is already in {dst}", file=out)
         return dst
-    url = base.get("url")
+    url = normalise_url(base.get("url"))
     if not url:
         raise SystemExit(f"error: {base['label']} has no download address: put {base['file']} in {d}")
     part = dst + ".part"
@@ -306,10 +336,9 @@ def fetch(base, ckpt_dir=None, out=sys.stdout):
             os.remove(part)
             raise SystemExit("error: the downloaded file does not match its sha256: it was erased")
     if not base.get("builtin") and sniff_arch(part) != base["arch"]:
+        why = not_a_checkpoint(part, ARCHS[base["arch"]]["label"])
         os.remove(part)
-        raise SystemExit(
-            f"error: the downloaded file is not a {ARCHS[base['arch']]['label']} checkpoint: it was erased"
-        )
+        raise SystemExit(f"error: the downloaded file is not usable ({why}): it was erased")
     shutil.move(part, dst)
     print(f"done: {dst}", file=out)
     return dst

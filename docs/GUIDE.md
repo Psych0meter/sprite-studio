@@ -426,7 +426,7 @@ and SDXL.
 A LoRA works only with the base model it was trained on. **Base models** lists the checkpoints in ComfyUI: SD 1.5 and SDXL are always there (download them from this page or from Train), and any other SD 1.5 or SDXL checkpoint can be added:
 
 - **Found in ComfyUI**: a `.safetensors` file you copied into ComfyUI's `models/checkpoints` is listed with its architecture, read from the file. Click *Add*. SD 2, SD 3, Flux and other architectures are shown as not supported: they cannot be trained or rendered here.
-- **Add from the web**: a name, an https address, the file name to save as and the architecture. The download resumes if it stops; the file is checked afterwards (architecture, and its SHA-256 when you gave one) and erased if it does not match.
+- **Add from the web**: a name, an https address, the file name to save as and the architecture. The download resumes if it stops; the file is checked afterwards (architecture, and its SHA-256 when you gave one) and erased if it does not match, with a sentence saying what it was instead (a web page, a LoRA...). Give the file's own address: on Hugging Face a `/blob/` page address is turned into the `/resolve/` file address for you. Only checkpoints go here: a LoRA (even a "pixel art LoRA for SD 1.5") belongs in ComfyUI's `models/loras`.
 
 A base added here gets its own names so it never overwrites another one: the LoRA is `<trigger>_<id>.safetensors`, the training folders `dataset_<id>` and `output_<id>`. Pick it on the Train page; Generate uses the base of the LoRA you choose. *Remove* unregisters a base and erases its checkpoint; it is refused while LoRA files made with it exist or a job uses it. Check the licence of a model before you use what it makes.
 
