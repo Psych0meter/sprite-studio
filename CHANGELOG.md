@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-07
+
 ### Added
 
 - **Transitions**: two new ways to change, *Move the pixels* and *Move the parts*. *Move the pixels*: instead of a fade, the pixels of the first sprite slide to places in the last one and change colour on the way: wings come out of the body, a glowing core moves and turns from red to purple. Neighbouring pixels travel together, along a slight arc, and what is near the middle starts first. *Move the parts*: both sprites are cut into pieces (an eye, a wing, a shell...), the pieces are matched, and each one moves, grows or shrinks as one body into its partner, changing colour on the way; a piece without a partner is absorbed by a neighbour or grows out of one. *Pieces per sprite* (2 to 24) sets how fine the cut is. *Keep it symmetric* (for sprites that are symmetric left to right) plans the left half only and mirrors it, so both sides move the same way. *Pieces follow colour* (0 to 1) sets how a piece picks its place: low, the nearest one; high, the same colour, even far away. Still only the sprites' own colours. Command line: `pxtransition.sh --mode flow|parts --follow 0.3 --pieces 10 --symmetric`.
@@ -354,7 +356,8 @@ repository: models, LoRAs, palettes, results and settings are kept.
 - `pxgen.sh` and `pxart.sh` (use `pxmake.sh`), and the one-off migration
   script `backup_old.sh`.
 
-[Unreleased]: https://github.com/Psych0meter/sprite-studio/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Psych0meter/sprite-studio/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Psych0meter/sprite-studio/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Psych0meter/sprite-studio/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/Psych0meter/sprite-studio/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/Psych0meter/sprite-studio/compare/v0.4.0...v0.4.1
