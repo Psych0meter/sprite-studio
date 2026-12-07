@@ -40,6 +40,8 @@ the LoRA is saved every two epochs, and you pick the epoch that looks best.
 how far a remaster may go: 0.4 stays close, 0.7 is a loose variation, 1.0
 ignores the starting image. The render is then cleaned into a sprite.
 
+The menu on the left has four sections: **Create** (Generate, Transitions, Batch), **Library** (Results, Gallery, Compare sprites, Palettes), **Models** (Models, Train, LoRA files, Compare LoRAs, Base models) and **System** (Jobs, and for administrators Storage, Updates, Users, Settings).
+
 ## 2. Work flow
 
 1. **Models**: create a model, add its sprites, give it groups and kinds.
@@ -394,12 +396,36 @@ is the model, the LoRA and the date (`units-pxunit_e6-20261106`), so batches
 of other models or LoRAs never share a folder. *Preview the list*
 shows what will run and how long it should take on your card.
 
+### 5.4.1 Transitions
+
+The **Transitions** page makes the frames of an animation that turns one sprite into another (a unit growing, an item breaking, a door opening). Click the first and the last sprite: the animation plays in the preview straight away.
+
+- **Frames between**: how many frames come between the two sprites (1 to 64). The two sprites are the first and the last frame.
+- **Change**: *Morph the shape* moves the outline from one shape to the other; *Dissolve* cuts both shapes as they are. Either way, only the colours of your two sprites appear, so the result needs no clean-up.
+- **Speed**: slow ends, even, speeds up or slows down.
+- **Sprites sit**: in the middle, or on the same line (for walking or standing sprites).
+- **Plays**: loop, there and back, or once. **Frames per second** sets the speed of the GIF.
+- **Frame size**: empty means the largest sprite, up to a multiple of 8. Sprites are never scaled: they are put on a square canvas.
+
+*Make the transition* queues a job. It writes, in the result folder, the frames (`<name>_s00.png`...), `transition.png` (all the frames in one row: a sprite sheet), `transition.json` (frame size, frame count, speed, loop and play order, to cut the sheet in a game engine) and `transition.gif`.
+
+**Redraw the frames in between with the model** sends every middle frame to the model with a low *how far the model may change a frame* (0.35). The same seed is used for all of them, so they stay alike. A frame the model fails to draw keeps its computed version. This needs the model's LoRA and ComfyUI, and uses the GPU. Check the redrawn frames: models can invent details, so try a lower value if the animation flickers.
+
 ### 5.5 Comparing LoRAs
 
 **Compare LoRAs** renders the same test subjects (a new design and a
 remaster per group) with each LoRA file and strength you tick, on fixed
 seeds, one sheet per subject: to choose between epochs, or between SD 1.5
 and SDXL.
+
+### 5.5.1 Base models
+
+A LoRA works only with the base model it was trained on. **Base models** lists the checkpoints in ComfyUI: SD 1.5 and SDXL are always there (download them from this page or from Train), and any other SD 1.5 or SDXL checkpoint can be added:
+
+- **Found in ComfyUI**: a `.safetensors` file you copied into ComfyUI's `models/checkpoints` is listed with its architecture, read from the file. Click *Add*. SD 2, SD 3, Flux and other architectures are shown as not supported: they cannot be trained or rendered here.
+- **Add from the web**: a name, an https address, the file name to save as and the architecture. The download resumes if it stops; the file is checked afterwards (architecture, and its SHA-256 when you gave one) and erased if it does not match.
+
+A base added here gets its own names so it never overwrites another one: the LoRA is `<trigger>_<id>.safetensors`, the training folders `dataset_<id>` and `output_<id>`. Pick it on the Train page; Generate uses the base of the LoRA you choose. *Remove* unregisters a base and erases its checkpoint; it is refused while LoRA files made with it exist or a job uses it. Check the licence of a model before you use what it makes.
 
 ### 5.6 Managing LoRA files
 
@@ -592,6 +618,10 @@ account with the one-time setup code, see INSTALL.md section 5).
   require a change, make or unmake an administrator, disable, and remove (their
   resources go to the user you choose, nothing is deleted). The last
   administrator cannot be removed, demoted or disabled.
+
+### 6.2 Storage
+
+Administrators: the **Storage** page shows what takes room on the disks: results, gallery, bin, models (with their training sets and checkpoints), base models, installed LoRAs. It can give back only what the app itself leaves behind: the bin, the sketches and masks sent for a generation, the temporary images a render copies into ComfyUI's input folder, and old job logs. *Clean old* erases what is older than the retention set in Settings; *Erase all* erases the lot. Nothing is erased while a job is queued or running. The app also does this by itself every few hours.
 
 ## 10. Troubleshooting
 

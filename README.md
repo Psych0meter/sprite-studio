@@ -17,6 +17,7 @@ web app and a set of command-line tools.
 - **Check**: each model has a check that names what would hold back its
   sprites (pixels too small for the base model, too long a training, variants
   of one design, captions that say nothing) and what to do about it.
+- **Base models**: SD 1.5 and SDXL, plus any other SD 1.5 or SDXL checkpoint you add (found in ComfyUI or downloaded from an https address, checked against its architecture and optional SHA-256); each base keeps its own training folders and LoRA files.
 - **Training**: training sets built from the model (captions, a whole-number
   pixel grid per kind, variants of one design and crowded kinds seen less often, optional relighting of sprites lit from below), SD 1.5
   or SDXL, live progress and preview grids per epoch (rendered afterwards through
@@ -26,6 +27,7 @@ web app and a set of command-line tools.
   a description or a sketch, touch up part of a sprite with a mask. Results
   are cleaned into real sprites: background removed, pixels read on the
   model's grid, colours limited to 64, outline, optional symmetry and fill.
+- **Transitions**: the frames between two sprites for an animation: a sprite sheet, its JSON and a GIF, computed from the sprites (or redrawn by the model).
 - **Batches**: remaster every sprite of a model, or invent N new ones per
   group and kind, resumable, with comparison sheets.
 - **LoRA files**: every installed LoRA in a table (model, epoch, date, size,
@@ -97,8 +99,10 @@ in the `PATH` of the installation's user):
 | `train_lora.sh` | `setup`, `dataset`, `train`, `install` a model's LoRA (`CATEGORY=<model>`) |
 | `pxpreviews.sh` | the preview images a training run is missing, rendered through ComfyUI |
 | `pxmake.sh` | one generation: prompt, ComfyUI render, clean-up into sprites |
+| `pxtransition.sh` | the frames between two sprites: sprite sheet, json, gif |
 | `pxbatch.sh` | every sprite of a model remastered, or new ones invented |
 | `pxmatrix.sh` | a LoRA comparison: checkpoints x strengths on fixed seeds |
+| `pxbases.py` | the base models: list, add, download, remove checkpoints |
 | `pxcomfy.py` | sends one job to ComfyUI's API |
 | `pxtool.py` | image tools: clean-up, pixel grid, colours, palettes, sheets |
 
@@ -108,7 +112,7 @@ Each script prints its options with `-h` (or at the top of the file).
 
 ```
 scripts/        command-line tools (Python 3, Bash)
-webapp/         the web app: app.py (FastAPI), accounts.py, auth_routes.py, users_cli.py, run.sh, static/ (HTML, CSS, app.js, accounts.js, palette.js, markdown.js)
+webapp/         the web app: app.py (FastAPI), storage.py, accounts.py, auth_routes.py, users_cli.py, run.sh, static/ (HTML, CSS, app.js and pages-*.js, main.js, accounts.js, palette.js, markdown.js)
 docs/           installation, user guide, architecture
 tests/          pytest suite (no GPU needed)
 VERSION         the current version

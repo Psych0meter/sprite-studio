@@ -1,5 +1,6 @@
 """The web app's API, on empty isolated folders (no GPU, no ComfyUI)."""
 
+import re
 import shutil
 from pathlib import Path
 
@@ -578,3 +579,84 @@ def test_no_job_starts_while_an_update_runs(client):
         assert e.value.status_code == 409 and "update is running" in e.value.detail
     finally:
         webapp.JOBS.jobs.clear()
+
+
+def test_storage_reports_and_cleans_what_the_app_leaves_behind(client, env):
+    import os
+    import time
+
+    out, comfy = env["output"], env["comfy"]
+    (out / "run_1").mkdir()
+    (out / "run_1" / "a.png").write_bytes(b"x" * 1000)
+    old = out / ".bin" / f"{int((time.time() - 40 * 86400) * 1e9)}_old"
+    new = out / ".bin" / f"{time.time_ns()}_new"
+    for d in (old, new):
+        d.mkdir(parents=True)
+        (d / "f.png").write_bytes(b"y" * 500)
+    (comfy / "input").mkdir()
+    stale, fresh, other = (comfy / "input" / n for n in ("pxcomfy_aa_old.png", "pxcomfy_bb_new.png", "mine.png"))
+    for f in (stale, fresh, other):
+        f.write_bytes(b"z" * 100)
+    os.utime(stale, (time.time() - 9 * 86400,) * 2)
+    os.utime(other, (time.time() - 99 * 86400,) * 2)
+
+    info = client.get("/api/storage").json()
+    by = {c["id"]: c["bytes"] for c in info["categories"]}
+    assert by["results"] == 1000 and by["bin"] == 1000 and by["comfy_input"] == 200
+    assert info["retention"] == {"bin_days": 30, "temp_days": 7}
+
+    r = client.post("/api/storage/clean", json={"what": "bin"}).json()
+    assert r["freed"]["count"] == 1 and not old.exists() and new.exists()
+    r = client.post("/api/storage/clean", json={"what": "comfy_input"}).json()
+    assert not stale.exists() and fresh.exists() and other.exists()  # only the app's own temporary images
+    r = client.post("/api/storage/clean", json={"what": "comfy_input", "all": True}).json()
+    assert not fresh.exists() and other.exists()
+    assert (out / "run_1" / "a.png").exists()  # results are never touched
+    assert client.post("/api/storage/clean", json={"what": "results"}).status_code == 400
+
+
+def test_storage_retention_zero_keeps_everything(tmp_path):
+    import time
+
+    import storage
+
+    d = tmp_path / ".bin" / f"{int((time.time() - 400 * 86400) * 1e9)}_x"
+    d.mkdir(parents=True)
+    assert storage.purge_bin(tmp_path / ".bin", 0) == {"count": 0, "bytes": 0} and d.exists()
+
+
+def test_transitions_preview_and_job(client, env):
+    from conftest import make_sprite
+
+    a = make_sprite(env["input"] / "a.png", 32, (200, 60, 60))
+    b = make_sprite(env["input"] / "b.png", 40, (60, 60, 200))
+    body = {"from": str(a), "to": str(b), "frames": 3, "loop": "pingpong"}
+    r = client.post("/api/transitions/preview", json=body)
+    assert r.status_code == 200
+    d = r.json()
+    assert len(d["frames"]) == 5 and d["frames"][0].startswith("data:image/png;base64,") and d["side"] % 8 == 0
+    for bad in ({"frames": 0}, {"frames": 65}, {"mode": "x"}, {"fps": 99}, {"size": 12}, {"from": ""}):
+        assert client.post("/api/transitions/preview", json={**body, **bad}).status_code == 400
+    assert client.post("/api/transitions/preview", json={**body, "from": "/etc/passwd"}).status_code in (400, 403, 404)
+    j = client.post("/api/transitions", json={**body, "name": "walk"})
+    assert j.status_code == 200, j.text
+    job = j.json()
+    assert job["kind"] == "transition" and job["lane"] == "cpu" and "Transition" in job["title"]
+    assert client.post("/api/transitions", json={**body, "refine": {"model": "nope", "group": "x"}}).status_code in (
+        400,
+        404,
+    )
+
+
+def test_every_menu_entry_has_a_page_and_the_login_page_uses_the_shared_css():
+    static = Path(__file__).resolve().parent.parent / "webapp" / "static"
+    html = (static / "index.html").read_text()
+    js = "".join(f.read_text() for f in sorted(static.glob("*.js")))
+    for route in re.findall(r'data-route="([a-z]*)"', html):
+        assert (f"routes.{route} =" in js) if route else 'routes[""]' in js, route
+    assert "<style" not in (static / "login.html").read_text()
+    for src in re.findall(r'<script src="([^"]+)"', html):
+        assert (static / src).is_file(), src
+    assert html.rindex("main.js") > html.rindex("pages-system.js") > html.rindex("app.js")  # (main.js starts the page last)
+    for cls in re.findall(r'class: "(?:[^"]* )?((?:mt|mb)-\d)(?: [^"]*)?"', js):
+        assert f".{cls} " in (static / "app.css").read_text(), cls

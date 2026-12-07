@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Transitions**: a new page makes the frames that turn one sprite into another, for animations. Pick two sprites, see the animation at once, then make a sprite sheet (one row of frames), its JSON (frame size, count, speed, play order) and a GIF. The shape moves from one sprite to the other and only the sprites' own colours appear; speed, loop or there-and-back, and a shared ground line are options. Optionally the model redraws the frames in between so they look drawn (needs the LoRA and ComfyUI). Command line: `pxtransition.sh`.
+- **Base models**: a new page lists SD 1.5, SDXL and any other SD 1.5 or SDXL checkpoint. Add a checkpoint found in ComfyUI (its architecture is read from the file) or download one from an https address (resumable, checked against its architecture and an optional SHA-256), and remove one that no LoRA uses. A base you add has its own LoRA names (`<trigger>_<id>`) and training folders; pick it on the Train page. SD 2, SD 3, Flux and other architectures are refused.
+- **Storage**: a new administrator page shows what takes room on the disks (results, gallery, bin, models, base models, LoRAs...) and cleans what the app leaves behind: the bin, sketches sent for a generation, temporary images in ComfyUI and job logs.
+- **Settings**: *Keep the bin for* (30 days) and *Keep temporary files for* (7 days). The app cleans by itself every few hours when no job runs; 0 keeps everything.
+
+### Changed
+
+- **Design**: the menu is grouped in four sections (Create, Library, Models, System) and *Compare* is now *Compare sprites*. Spacing, dialog widths and colours come from shared styles instead of one-off values, so pages line up the same way (a few gaps moved by 2 px). Buttons have one class order. The sign-in page uses the shared style sheet. The results sort choice is kept with the other saved choices (the old one is still read).
+- **Train**: the base model choice lists every registered base, the download button works for any of them, and the time estimate uses the runs made with that base. The SD 1.5 and SDXL names, folders and LoRA files do not change.
+- **Models**: the model check can be run for any base model.
+
+### Fixed
+
+- **Generate**: images copied into ComfyUI's input folder for a render are removed when it ends instead of piling up.
+
 ## [0.4.2] - 2026-12-04
 
 ### Added

@@ -1,10 +1,17 @@
 """pxtool: tuning, relighting, palettes, the render clean-up."""
 
+import json
+import os
+from pathlib import Path
+
 import numpy as np
+import pytest
 from PIL import Image
 
 import pxtool
 from conftest import make_sprite
+
+SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 
 
 def opaque(path):
@@ -191,3 +198,120 @@ def test_the_colour_limit_goes_up_to_256(tmp_path):
     Image.fromarray(a).save(path)
     assert len(pxtool.extract_palette([str(path)], 256)["colours"]) > 64
     assert len(pxtool.extract_palette([str(path)], 64)["colours"]) <= 64
+
+
+def test_pxcomfy_forgets_only_its_own_uploads(tmp_path, monkeypatch):
+    import pxcomfy
+
+    inp = tmp_path / "input"
+    inp.mkdir()
+    mine, theirs = inp / "pxcomfy_ab12_init.png", inp / "photo.png"
+    mine.write_bytes(b"1")
+    theirs.write_bytes(b"2")
+    monkeypatch.setenv("PX_COMFY_INPUT", str(inp))
+    pxcomfy.forget([mine.name, theirs.name, None])
+    assert not mine.exists() and theirs.exists()
+    monkeypatch.setenv("PX_COMFY_INPUT", str(tmp_path / "elsewhere"))
+    pxcomfy.forget([theirs.name])  # no folder here: nothing happens
+    assert theirs.exists()
+
+
+# ---------------------------------------------------------------- transitions
+
+
+def _two(tmp_path):
+    from conftest import make_sprite
+
+    a = Image.open(make_sprite(tmp_path / "a.png", 32, (200, 60, 60)))
+    b = Image.open(make_sprite(tmp_path / "b.png", 40, (60, 60, 200), box=(4, 36, 10, 30)))
+    return a, b
+
+
+def test_morph_frames_use_only_the_sprites_own_colours(tmp_path):
+    a, b = _two(tmp_path)
+    r = pxtool.morph_frames(a, b, 5)
+    assert len(r["frames"]) == 5 and r["side"] == 32
+    own = set()
+    for im in (r["start"], r["end"]):
+        arr = np.array(im)
+        own |= {tuple(p[:3]) for p in arr.reshape(-1, 4) if p[3] > 127}
+    for f in r["frames"]:
+        arr = np.array(f).reshape(-1, 4)
+        assert {tuple(p[:3]) for p in arr if p[3] > 127} <= own
+        assert set(arr[:, 3]) <= {0, 255}
+
+
+def test_morph_frames_move_from_one_sprite_to_the_other(tmp_path):
+    a, b = _two(tmp_path)
+    r = pxtool.morph_frames(a, b, 3, ease="linear", mode="dissolve")
+
+    def share(im):  # the share of opaque pixels that belong to b's colours, by red vs blue
+        arr = np.array(im).reshape(-1, 4)
+        arr = arr[arr[:, 3] > 127]
+        return float((arr[:, 2] > arr[:, 0]).mean())
+
+    shares = [share(f) for f in r["frames"]]
+    assert shares == sorted(shares) and shares[0] < shares[-1]
+    assert share(r["start"]) < 0.1 and share(r["end"]) > 0.9
+
+
+def test_morph_frames_reject_bad_options(tmp_path):
+    a, b = _two(tmp_path)
+    for kw in ({"n": 0}, {"n": 65}, {"mode": "x"}, {"anchor": "x"}, {"side": 8}):
+        args = {"n": 4, **kw}
+        with pytest.raises(ValueError):
+            pxtool.morph_frames(a, b, args.pop("n"), **args)
+
+
+def test_ease_runs_from_zero_to_one():
+    for e in pxtool.EASES:
+        assert pxtool.ease_t(0, e) == 0 and pxtool.ease_t(1, e) == 1
+    assert pxtool.ease_t(0.25, "in") < 0.25 < pxtool.ease_t(0.25, "out")
+
+
+def test_transition_build_writes_sheet_json_and_gif(tmp_path):
+    a, b = _two(tmp_path)
+    r = pxtool.morph_frames(a, b, 4)
+    (tmp_path / "t" / "morph").mkdir(parents=True)
+    for i, im in enumerate([r["start"], *r["frames"], r["end"]]):
+        im.save(tmp_path / "t" / "morph" / f"frame_{i:02d}.png")
+    data = pxtool.transition_build(str(tmp_path / "t"), "walk", fps=8, loop="pingpong")
+    side = r["side"]
+    assert data["frame_count"] == 6 and data["frame_width"] == side and data["fps"] == 8
+    assert data["play_order"] == [0, 1, 2, 3, 4, 5, 4, 3, 2, 1]
+    assert Image.open(tmp_path / "t" / "transition.png").size == (side * 6, side)
+    assert Image.open(tmp_path / "t" / "transition.gif").n_frames == 10
+    assert (tmp_path / "t" / "walk_s05.png").is_file()
+    assert json.loads((tmp_path / "t" / "transition.json").read_text())["frames"][0] == "walk_s00.png"
+
+
+def test_transition_build_keeps_the_computed_frame_when_a_redraw_is_missing(tmp_path):
+    a, b = _two(tmp_path)
+    r = pxtool.morph_frames(a, b, 2)
+    t = tmp_path / "t"
+    (t / "morph").mkdir(parents=True)
+    (t / "frames").mkdir()
+    for i, im in enumerate([r["start"], *r["frames"], r["end"]]):
+        im.save(t / "morph" / f"frame_{i:02d}.png")
+    Image.new("RGBA", (r["side"], r["side"]), (1, 2, 3, 255)).save(t / "frames" / "frame_01.png")
+    Image.new("RGBA", (r["side"], r["side"]), (9, 9, 9, 255)).save(
+        t / "frames" / "frame_00.png"
+    )  # the sprite itself: never replaced
+    data = pxtool.transition_build(str(t), "x")
+    assert data["redrawn"] == [False, True, False, False]
+    assert Image.open(t / "x_s00.png").getpixel((0, 0))[3] == 0
+
+
+def test_pxtransition_script_makes_the_files(tmp_path):
+    import subprocess
+
+    a, b = _two(tmp_path)
+    out = tmp_path / "out"
+    r = subprocess.run(
+        [str(SCRIPTS / "pxtransition.sh"), "--from", str(tmp_path / "a.png"), "--to", str(tmp_path / "b.png"),
+         "--frames", "3", "--out", str(out)],
+        capture_output=True, text=True, env={**os.environ, "PX_OUTPUT": str(tmp_path)},
+    )  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    assert (out / ".done").is_file() and (out / "transition.gif").is_file() and (out / "job.txt").is_file()
+    assert json.loads((out / "transition.json").read_text())["frame_count"] == 5
