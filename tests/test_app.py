@@ -657,6 +657,8 @@ def test_every_menu_entry_has_a_page_and_the_login_page_uses_the_shared_css():
     assert "<style" not in (static / "login.html").read_text()
     for src in re.findall(r'<script src="([^"]+)"', html):
         assert (static / src).is_file(), src
-    assert html.rindex("main.js") > html.rindex("pages-system.js") > html.rindex("app.js")  # (main.js starts the page last)
+    assert (
+        html.rindex("main.js") > html.rindex("pages-system.js") > html.rindex("app.js")
+    )  # (main.js starts the page last)
     for cls in re.findall(r'class: "(?:[^"]* )?((?:mt|mb)-\d)(?: [^"]*)?"', js):
         assert f".{cls} " in (static / "app.css").read_text(), cls
