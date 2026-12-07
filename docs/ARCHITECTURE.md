@@ -287,6 +287,13 @@ The stored `previews` list is unchanged (`"prompt --n words to avoid"`).
     records `last_update.json` (`rolled back`). Limit: the guard is the new
     version's own `run.sh`, so a release whose `run.sh` is broken is only
     caught by systemd restarting it into the 25 s probe, not by the guard.
+- **Storage** (`storage.py`): pure functions on folders. `usage()` sums bytes per kind of file; `purge_bin`
+  (entries named `<ns time>_<name>`), `purge_uploads`, `purge_comfy_input` (only `pxcomfy_*` files) and
+  `purge_logs` erase what is older than N days. `GET /api/storage` and `POST /api/storage/clean`
+  (`{"what": "bin|uploads|comfy_input|logs", "days": n, "all": true}`) are administrator-only and refuse while a
+  job is queued or running. `start_housekeeping()` (a thread, started with the server) applies the `bin_days`
+  and `temp_days` settings (30 and 7; 0 keeps everything) every 6 hours when no job runs. `pxcomfy.py` removes
+  the images it uploaded to `$COMFY/input` (`PX_COMFY_INPUT`) when it finishes.
 - **Gallery**: `<PX_OUTPUT>/.gallery/<id>/` (`id` = 16 hex digits) holds
   `image.png` (a copy of a variant) and `meta.json`: owner, name, folder, tags,
   note, `source` (the result path, informational), `seed`, `model`, `group`,

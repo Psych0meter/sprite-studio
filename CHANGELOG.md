@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Storage**: a new administrator page shows what takes room on the disks (results, gallery, bin, models, base models, LoRAs...) and cleans what the app leaves behind: the bin, sketches sent for a generation, temporary images in ComfyUI and job logs.
+- **Settings**: *Keep the bin for* (30 days) and *Keep temporary files for* (7 days). The app cleans by itself every few hours when no job runs; 0 keeps everything.
+
+### Fixed
+
+- **Generate**: images copied into ComfyUI's input folder for a render are removed when it ends instead of piling up.
+
 ## [0.4.2] - 2026-12-04
 
 ### Added

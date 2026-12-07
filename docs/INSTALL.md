@@ -206,8 +206,9 @@ choose it, or `MODEL=sdxl train_lora.sh setup` as the user.
 
 ## 6. Settings
 
-The Settings page holds the folders and ComfyUI's address; environment
-variables give the defaults (the service sets the data folders):
+The Settings page holds the folders, ComfyUI's address and how long the bin
+(30 days) and the temporary files (7 days) are kept; environment variables
+give the defaults (the service sets the data folders):
 
 | Variable | Default | Meaning |
 |---|---|---|

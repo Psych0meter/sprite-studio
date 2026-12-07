@@ -191,3 +191,19 @@ def test_the_colour_limit_goes_up_to_256(tmp_path):
     Image.fromarray(a).save(path)
     assert len(pxtool.extract_palette([str(path)], 256)["colours"]) > 64
     assert len(pxtool.extract_palette([str(path)], 64)["colours"]) <= 64
+
+
+def test_pxcomfy_forgets_only_its_own_uploads(tmp_path, monkeypatch):
+    import pxcomfy
+
+    inp = tmp_path / "input"
+    inp.mkdir()
+    mine, theirs = inp / "pxcomfy_ab12_init.png", inp / "photo.png"
+    mine.write_bytes(b"1")
+    theirs.write_bytes(b"2")
+    monkeypatch.setenv("PX_COMFY_INPUT", str(inp))
+    pxcomfy.forget([mine.name, theirs.name, None])
+    assert not mine.exists() and theirs.exists()
+    monkeypatch.setenv("PX_COMFY_INPUT", str(tmp_path / "elsewhere"))
+    pxcomfy.forget([theirs.name])  # no folder here: nothing happens
+    assert theirs.exists()

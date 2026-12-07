@@ -70,6 +70,7 @@ sys.path.insert(0, str(SCRIPTS))
 import accounts as acc  # noqa: E402  (users, sessions, ownership: webapp/accounts.py)
 import auth_routes  # noqa: E402  (sign in, users, sharing)
 import pxupdate  # noqa: E402  (updates to released versions: scripts/pxupdate.py)
+import storage  # noqa: E402  (disk use and clean-ups: webapp/storage.py)
 
 import pxmodel  # noqa: E402  (the sprite models: scripts/pxmodel.py)
 from pxtool import MAX_COLOURS  # noqa: E402  (the most colours a palette holds)
@@ -208,6 +209,8 @@ DEFAULTS = {
     "comfy_service": "comfyui",
     "train_stops_comfy": "auto",  # auto: only on cards under 15 GB; always; never
     "sources": "",  # more source folders: name=path, one per line
+    "bin_days": "30",  # the bin is emptied of results deleted longer ago than this (0: never)
+    "temp_days": "7",  # sketches sent for a generation, ComfyUI's temporary images and job logs: kept this long (0: never)
 }
 _lock = threading.RLock()
 
@@ -1464,7 +1467,7 @@ OWN_ACCOUNT_API = {
     "/api/auth/password",
     "/api/auth/logout",
 }  # all a user who must change their password may use
-ADMIN_ONLY = re.compile(r"^/api/(settings$|comfy/|updates(/|$)|train/setup-sdxl$|users(?!/names$))")
+ADMIN_ONLY = re.compile(r"^/api/(settings$|storage(/|$)|comfy/|updates(/|$)|train/setup-sdxl$|users(?!/names$))")
 
 
 @app.middleware("http")
@@ -4799,6 +4802,83 @@ async def api_settings_put(request: Request):
     return api_settings()
 
 
+def keep_days(key: str) -> int:
+    """A retention setting, in days (0: keep for ever; a bad value falls back to the default)."""
+    try:
+        return max(0, int(str(settings()[key]).strip()))
+    except ValueError:
+        return int(DEFAULTS[key])
+
+
+def clean_storage(what: str, days: int | None = None, everything: bool = False) -> dict:
+    """Gives disk space back. `what`: bin, uploads, comfy_input or logs. `days`: older than this (default: the
+    setting); `everything` erases all of it now."""
+    s = settings()
+    out, comfy = Path(s["px_output"]), Path(s["comfy_dir"])
+    if everything:
+        now, d = time.time() + 3650 * storage.DAY, 1
+    else:
+        now = time.time()
+        d = days if days is not None else keep_days("bin_days" if what == "bin" else "temp_days")
+    if what == "bin":
+        return storage.purge_bin(out / ".bin", d, now)
+    if what == "uploads":
+        return storage.purge_uploads(out, d, now)
+    if what == "comfy_input":
+        return storage.purge_comfy_input(comfy, d, now)
+    if what == "logs":
+        return storage.purge_logs(STATE_DIR, d, now)
+    raise HTTPException(400, "what: bin, uploads, comfy_input or logs")
+
+
+def housekeeping() -> dict:
+    """What the retention settings say: old bin entries, sketches, temporary images and logs go."""
+    done = {}
+    for what in ("bin", "uploads", "comfy_input", "logs"):
+        with contextlib.suppress(OSError, HTTPException):
+            done[what] = clean_storage(what)
+    return done
+
+
+def start_housekeeping(every: int = 6 * 3600) -> None:
+    """Runs `housekeeping` a minute after the start and then every few hours, while the app lives."""
+
+    def loop() -> None:
+        time.sleep(60)
+        while True:
+            if not any(j["status"] in ("queued", "running") for j in list(JOBS.jobs.values())):
+                with contextlib.suppress(Exception):
+                    housekeeping()
+            time.sleep(every)
+
+    threading.Thread(target=loop, daemon=True).start()
+
+
+@app.get("/api/storage")
+def api_storage():
+    """Disk use by kind of file, the base models and the biggest models, the disks, and the retention settings."""
+    s = settings()
+    info = storage.usage(Path(s["px_output"]), Path(s["lora_home"]), Path(s["comfy_dir"]), STATE_DIR)
+    info["disks"] = disks_info()
+    info["retention"] = {"bin_days": keep_days("bin_days"), "temp_days": keep_days("temp_days")}
+    return info
+
+
+@app.post("/api/storage/clean")
+async def api_storage_clean(request: Request):
+    """Body: {"what": "bin"|"uploads"|"comfy_input"|"logs", "days": n (optional), "all": true (everything now)}.
+    Nothing is erased while a job is queued or running (it may be using the files)."""
+    b = await request.json()
+    what = str(b.get("what", ""))
+    if any(j["status"] in ("queued", "running") for j in list(JOBS.jobs.values())):
+        raise HTTPException(409, "a job is queued or running: clean up when it is done")
+    days = body_get(b, "days", None, int) if b.get("days") not in (None, "") else None
+    if days is not None and days < 1:
+        raise HTTPException(400, "days: 1 or more (or all: true)")
+    freed = clean_storage(what, days, everything=b.get("all") is True)
+    return {"freed": freed, "storage": api_storage()}
+
+
 @app.exception_handler(HTTPException)
 async def http_error(request: Request, exc: HTTPException):
     return JSONResponse({"error": exc.detail}, status_code=exc.status_code)
@@ -4940,6 +5020,7 @@ if __name__ == "__main__":
 
     announce_setup()
     confirm_update_when_healthy()
+    start_housekeeping()
     uvicorn.run(
         app,
         host=os.environ.get("SG_WEB_HOST", "127.0.0.1"),

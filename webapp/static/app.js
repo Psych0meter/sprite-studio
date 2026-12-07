@@ -3441,6 +3441,8 @@ routes.settings = async (main) => {
     lora_home: ["Training folder", "training sets, checkpoints and previews, one folder per category"],
     comfy_service: ["ComfyUI service", "the systemd unit the app stops and starts"],
     train_stops_comfy: ["Stop ComfyUI while training", "auto (only on cards with less than 15 GB), always or never"],
+    bin_days: ["Keep the bin for (days)", "results deleted longer ago than this are erased for good; 0 keeps them for ever"],
+    temp_days: ["Keep temporary files for (days)", "sketches sent for a generation, images left in ComfyUI's input folder and job logs; 0 keeps them for ever"],
   };
   const form = h("form", { class: "panel", onsubmit: async (e) => {
     e.preventDefault();
@@ -3464,6 +3466,52 @@ routes.settings = async (main) => {
     h("div", { class: "panel" }, h("h2", {}, "Picked sprites"),
       h("p", { class: "muted small" }, "Export picks (Results) copies every starred variant to the results folder's picked/, named after the sprite it replaces, ready to copy back into your project."),
       h("button", { class: "btn", onclick: exportPicks }, "Export picks")))));
+};
+
+// ---------------------------------------------------------------- Storage
+
+routes.storage = async (main) => {
+  if (!isAdmin()) { main.append(h("div", { class: "note bad" }, "Only an administrator sees the storage.")); return; }
+  const box = h("div", { class: "stack" });
+  main.append(head("Storage", "What takes room on the disks, and what the app can give back. Results, models, LoRAs and base models are never erased from here: only the bin, sketches sent for a generation, temporary images and job logs."), box);
+  const run = async (c, all) => {
+    const text = all
+      ? `Erase everything in "${c.label}" now? This cannot be undone.`
+      : `Erase what is older than the retention (${c.id === "bin" ? "bin" : "temporary files"} days, in Settings) in "${c.label}"?`;
+    if (!(await askConfirm(text, { danger: true, ok: "Erase", title: "Free space" }))) return;
+    const r = await attempt(() => api("/storage/clean", { body: { what: c.clean, all } }));
+    if (r) { toast(`${r.freed.count} item(s), ${fmtBytes(r.freed.bytes)} freed`); draw(r.storage); }
+  };
+  const draw = (d) => {
+    const max = Math.max(1, ...d.categories.map((c) => c.bytes));
+    box.replaceChildren(
+      h("div", { class: "grid-2" },
+        h("div", { class: "panel" }, h("div", { class: "panel-head" }, h("h2", {}, "By kind of file"), h("span", { class: "muted small" }, "Total " + fmtBytes(d.total))),
+          h("div", { class: "table-wrap" }, h("table", {}, h("tbody", {}, d.categories.map((c) => h("tr", {},
+            h("td", {}, c.label, h("div", { class: "faint small mono" }, c.path)),
+            h("td", { style: { width: "34%" } }, h("div", { class: "bar" }, h("i", { style: { width: Math.round((c.bytes / max) * 100) + "%" } }))),
+            h("td", { class: "nowrap" }, fmtBytes(c.bytes)),
+            h("td", { class: "nowrap" }, c.clean ? [
+              h("button", { class: "btn sm ghost", type: "button", disabled: !c.bytes, onclick: () => run(c, false) }, "Clean old"), " ",
+              h("button", { class: "btn sm ghost danger", type: "button", disabled: !c.bytes, onclick: () => run(c, true) }, "Erase all")] : null))))))),
+        h("div", { class: "stack" },
+          h("div", { class: "panel" }, h("h2", {}, "Disks"), h("table", {}, h("tbody", {}, d.disks.map((k) => h("tr", {},
+            h("td", {}, k.what.join(", ")), h("td", {}, h("div", { class: "bar" }, h("i", { style: { width: Math.round((k.used / k.total) * 100) + "%" } }))),
+            h("td", { class: "nowrap small" }, `${fmtBytes(k.free)} free of ${fmtBytes(k.total)}`)))))),
+          h("div", { class: "panel" }, h("h2", {}, "Retention"),
+            h("p", { class: "small muted" }, `The bin keeps ${d.retention.bin_days || "no limit of"} days; temporary files ${d.retention.temp_days || "no limit of"} days. The app cleans by itself every few hours, when no job runs.`),
+            h("a", { class: "btn sm", href: "#/settings" }, "Change in Settings")))),
+      h("div", { class: "grid-2" },
+        h("div", { class: "panel" }, h("h2", {}, "Models by size"),
+          d.models.length ? h("div", { class: "table-wrap" }, h("table", {},
+            h("thead", {}, h("tr", {}, ["Model", "Total", "Sprites", "Training sets", "Checkpoints"].map((t) => h("th", {}, t)))),
+            h("tbody", {}, d.models.map((m) => h("tr", {}, h("td", {}, h("a", { href: "#/models/" + m.id }, m.id)), h("td", {}, fmtBytes(m.bytes)),
+              h("td", {}, fmtBytes(m.sprites)), h("td", {}, fmtBytes(m.datasets)), h("td", {}, fmtBytes(m.checkpoints))))))) : h("div", { class: "empty" }, "No model yet."),
+          h("p", { class: "hint" }, "Old checkpoints are cleaned from the Train page of each model.")),
+        h("div", { class: "panel" }, h("h2", {}, "Base models"),
+          d.bases.length ? h("table", {}, h("tbody", {}, d.bases.map((b) => h("tr", {}, h("td", { class: "mono small" }, b.name), h("td", { class: "nowrap" }, fmtBytes(b.bytes)))))) : h("div", { class: "empty" }, "No base model found in ComfyUI's checkpoints folder."))));
+  };
+  draw(await api("/storage"));
 };
 
 // ---------------------------------------------------------------- start

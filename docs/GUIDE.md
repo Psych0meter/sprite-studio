@@ -593,6 +593,10 @@ account with the one-time setup code, see INSTALL.md section 5).
   resources go to the user you choose, nothing is deleted). The last
   administrator cannot be removed, demoted or disabled.
 
+### 6.2 Storage
+
+Administrators: the **Storage** page shows what takes room on the disks: results, gallery, bin, models (with their training sets and checkpoints), base models, installed LoRAs. It can give back only what the app itself leaves behind: the bin, the sketches and masks sent for a generation, the temporary images a render copies into ComfyUI's input folder, and old job logs. *Clean old* erases what is older than the retention set in Settings; *Erase all* erases the lot. Nothing is erased while a job is queued or running. The app also does this by itself every few hours.
+
 ## 10. Troubleshooting
 
 | Symptom | Cause | Fix |
