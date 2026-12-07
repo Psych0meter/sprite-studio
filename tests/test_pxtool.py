@@ -315,3 +315,48 @@ def test_pxtransition_script_makes_the_files(tmp_path):
     assert r.returncode == 0, r.stderr
     assert (out / ".done").is_file() and (out / "transition.gif").is_file() and (out / "job.txt").is_file()
     assert json.loads((out / "transition.json").read_text())["frame_count"] == 5
+
+
+def test_flow_moves_every_pixel_and_keeps_the_sprites_colours(tmp_path):
+    a, b = _two(tmp_path)
+    r = pxtool.morph_frames(a, b, 4, mode="flow")
+    assert len(r["frames"]) == 4 and r["side"] == 32
+    own = set()
+    for im in (r["start"], r["end"]):
+        own |= {tuple(p[:3]) for p in np.array(im).reshape(-1, 4) if p[3] > 127}
+    for f in r["frames"]:
+        arr = np.array(f).reshape(-1, 4)
+        assert (arr[:, 3] > 127).sum() > 0 and {tuple(p[:3]) for p in arr if p[3] > 127} <= own
+        assert set(arr[:, 3]) <= {0, 255}
+
+
+def test_flow_pairs_match_every_pixel_of_the_bigger_sprite_once():
+    side = 16
+    A = np.zeros((side, side, 4), np.uint8)
+    B = np.zeros((side, side, 4), np.uint8)
+    A[2:6, 2:6] = (200, 0, 0, 255)  # 16 pixels
+    B[8:14, 8:14] = (0, 0, 200, 255)  # 36 pixels
+    pa, ca, pb, cb = pxtool.flow_pairs(A, B, side)
+    assert len(pa) == len(pb) == 36
+    assert len({tuple(p) for p in pb}) == 36  # every pixel of B is the partner of exactly one
+    assert {tuple(p) for p in pa} == {(y, x) for y in range(2, 6) for x in range(2, 6)}
+
+
+def test_flow_follow_chooses_partners_by_colour():
+    side = 16
+    A = np.zeros((side, side, 4), np.uint8)
+    B = np.zeros((side, side, 4), np.uint8)
+    A[4, 2], A[4, 12] = (255, 0, 0, 255), (0, 0, 255, 255)  # red left, blue right
+    B[4, 2], B[4, 12] = (0, 0, 255, 255), (255, 0, 0, 255)  # swapped
+    near = pxtool.flow_pairs(A, B, side, follow=0.0)
+    same = pxtool.flow_pairs(A, B, side, follow=1.0)
+    assert [tuple(p) for p in near[2]] == [tuple(p) for p in near[0]]  # nearest place: nothing crosses
+    assert sorted(map(tuple, same[2])) == sorted(map(tuple, near[2]))
+    left = same[0][:, 1] == 2
+    assert same[2][left][0][1] == 12  # the red pixel travels to where red is now
+
+
+def test_flow_rejects_a_follow_outside_0_to_1(tmp_path):
+    a, b = _two(tmp_path)
+    with pytest.raises(ValueError):
+        pxtool.morph_frames(a, b, 3, mode="flow", follow=1.5)

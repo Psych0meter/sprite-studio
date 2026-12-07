@@ -7,7 +7,7 @@
                      [--max-colours 64] [--outline-style dark|selective] [--edge 0.5] [--no-outline] [--min-part 0.004] [--key-tol 70]
                      [--keep-green] [--no-tidy] [--keep-mask MASK --base SPRITE] [--legacy --margin 2]
   pxtool.py sheet    <out.png> <folder>... [--cell 160]
-  pxtool.py morph    <from.png> <to.png> <folder> [--frames 6] [--ease inout] [--mode morph|dissolve] [--anchor center|bottom]
+  pxtool.py morph    <from.png> <to.png> <folder> [--frames 6] [--ease inout] [--mode morph|dissolve|flow] [--follow 0.3] [--anchor center|bottom]
   pxtool.py transition-build <folder> --name NAME [--fps 10] [--loop loop|pingpong|none]
   pxtool.py palette-extract | palette-apply | palette-autotune | palette-words | palette-export
 
@@ -44,6 +44,8 @@ from collections import Counter
 import numpy as np
 from PIL import Image
 from scipy import ndimage
+from scipy.optimize import linear_sum_assignment
+from scipy.spatial.distance import cdist
 
 # The flat background the LoRA was trained on, removed after generation.
 KEY = "#00ff00"
@@ -1068,7 +1070,7 @@ def post(
 # ---------------------------------------------------------------- transitions: frames between two sprites
 
 EASES = ("linear", "in", "out", "inout")
-MORPH_MODES = ("morph", "dissolve")
+MORPH_MODES = ("morph", "dissolve", "flow")
 ANCHORS = ("center", "bottom")
 LOOPS = ("none", "loop", "pingpong")
 
@@ -1139,21 +1141,123 @@ def transition_side(a, b, side=None):
     return side or max(8, -(-need // 8) * 8)
 
 
-def morph_frames(a, b, n, ease="inout", mode="morph", anchor="center", side=None):
+def _lap(fa, fb):
+    """The one-to-one matching (indexes into fb for each row of fa) that costs least in squared distance."""
+    cost = cdist(fa, fb, "sqeuclidean")
+    _, cols = linear_sum_assignment(cost)
+    return cols
+
+
+def _match(fa, fb, leaf=1200):
+    """Matches the rows of two feature arrays of the same length one to one, cheaply: an optimal assignment where
+    the sets are small, else both are cut in halves along the feature that varies most (by rank) and each half
+    is matched on its own. Returns, for each row of fa, the matching row of fb."""
+    n = len(fa)
+    if n <= leaf:
+        return _lap(fa, fb)
+    axis = int(np.argmax(np.vstack([fa, fb]).var(axis=0)))
+    oa, ob = np.argsort(fa[:, axis], kind="stable"), np.argsort(fb[:, axis], kind="stable")
+    h = n // 2
+    out = np.empty(n, np.int64)
+    for sa, sb in ((oa[:h], ob[:h]), (oa[h:], ob[h:])):
+        out[sa] = sb[_match(fa[sa], fb[sb], leaf)]
+    return out
+
+
+def _paint(side, ys, xs, rgb, lum):
+    """Draws pixels on an empty square canvas: where several land on one place, the brightest stays on top."""
+    flat = ys * side + xs
+    o = np.argsort(lum, kind="stable")
+    u, first = np.unique(flat[o][::-1], return_index=True)
+    out = np.zeros((side * side, 4), np.uint8)
+    out[u, :3] = rgb[o[::-1][first]]
+    out[u, 3] = 255
+    return out.reshape(side, side, 4)
+
+
+def _nearest_colours(rgb, palette):
+    """Each colour replaced by the nearest of the palette's."""
+    if len(rgb) == 0:
+        return rgb
+    return palette[np.argmin(cdist(rgb, palette, "sqeuclidean"), axis=1)]
+
+
+def _fill_holes(img, palette):
+    """Closes the one-pixel gaps that rounding leaves inside a shape (a transparent pixel with 5 or more opaque
+    neighbours takes their average colour, snapped to the palette)."""
+    mask = img[..., 3] > 127
+    k = np.ones((3, 3))
+    k[1, 1] = 0
+    cnt = ndimage.convolve(mask.astype(float), k, mode="constant")
+    holes = ~mask & (cnt >= 5)
+    if not holes.any():
+        return img
+    avg = np.stack([ndimage.convolve(img[..., c] * mask, k, mode="constant") for c in range(3)], -1)
+    avg = avg[holes] / cnt[holes][:, None]
+    img = img.copy()
+    img[holes, :3] = _nearest_colours(avg, palette).astype(np.uint8)
+    img[holes, 3] = 255
+    return img
+
+
+def flow_pairs(A, B, side, follow=0.3):
+    """Pairs every opaque pixel of sprite A with one of sprite B (arrays side x side x 4), for sprites that move
+    piece by piece. The sprite with fewer pixels has some used several times (a pixel splits in two) so that
+    nothing is left over. A pair is cheap when its two pixels are near each other (weight 1 - follow) and have
+    the same colour (weight follow): a bright core finds the other sprite's bright core, whatever the distance.
+    Returns (from yx, from rgb, to yx, to rgb), each of length max(pixels of A, pixels of B)."""
+    pa, pb = np.argwhere(A[..., 3] > 127), np.argwhere(B[..., 3] > 127)
+    if len(pa) == 0 or len(pb) == 0:
+        raise ValueError("a sprite has no pixels")
+    ca, cb = A[pa[:, 0], pa[:, 1], :3].astype(float), B[pb[:, 0], pb[:, 1], :3].astype(float)
+    n = max(len(pa), len(pb))
+    ia, ib = (
+        (np.arange(n) * len(pa)) // n,
+        (np.arange(n) * len(pb)) // n,
+    )  # each pixel of the smaller set evenly repeated
+    pa, ca, pb, cb = pa[ia].astype(float), ca[ia], pb[ib].astype(float), cb[ib]
+    wp, wc = math.sqrt(1 - follow), math.sqrt(follow)
+    fa = np.hstack([wp * pa / side, wc * ca / 255])
+    fb = np.hstack([wp * pb / side, wc * cb / 255])
+    j = _match(fa, fb)
+    return pa, ca, pb[j], cb[j]
+
+
+def _flow_frames(A, B, side, n, ease, follow):
+    pa, ca, pb, cb = flow_pairs(A, B, side, follow)
+    palette = np.unique(np.vstack([A[A[..., 3] > 127][:, :3], B[B[..., 3] > 127][:, :3]]), axis=0).astype(float)
+    frames = []
+    for i in range(1, n + 1):
+        tt = ease_t(i / (n + 1), ease)
+        yx = np.clip(np.rint(pa + tt * (pb - pa)).astype(np.int64), 0, side - 1)
+        rgb = _nearest_colours((1 - tt) * ca + tt * cb, palette)
+        lum = rgb @ np.array([0.30, 0.59, 0.11])
+        img = _paint(side, yx[:, 0], yx[:, 1], rgb.astype(np.uint8), lum)
+        frames.append(Image.fromarray(_fill_holes(img, palette), "RGBA"))
+    return frames
+
+
+def morph_frames(a, b, n, ease="inout", mode="morph", anchor="center", side=None, follow=0.3):
     """The n frames between sprite `a` and sprite `b` (PIL images), plus both of them on the shared canvas:
     {"start": img, "frames": [img] * n, "end": img, "side": int}. The sprites are not scaled.
     `morph`: the silhouette moves from one shape to the other (signed distance fields) and every pixel takes the
     colour of one sprite or the other, switching in an ordered-dither pattern, so only the sprites' own colours
-    appear. `dissolve`: the same dither, with the silhouettes cut as they are."""
+    appear. `dissolve`: the same dither, with the silhouettes cut as they are. `flow`: the pixels themselves move,
+    each one from its place in `a` to its partner's in `b` (see flow_pairs; `follow`, 0 to 1, is how much partners
+    are chosen by colour rather than by nearness), changing colour on the way."""
     if mode not in MORPH_MODES:
         raise ValueError(f"mode: {', '.join(MORPH_MODES)}")
     if anchor not in ANCHORS:
         raise ValueError(f"anchor: {', '.join(ANCHORS)}")
     if not 1 <= n <= 64:
         raise ValueError("frames: 1 to 64")
+    if not 0 <= follow <= 1:
+        raise ValueError("follow: 0 to 1")
     side = transition_side(a, b, side)
     ca, cb = _on_canvas(a, side, anchor), _on_canvas(b, side, anchor)
     A, B = np.array(ca), np.array(cb)
+    if mode == "flow":
+        return {"start": ca, "frames": _flow_frames(A, B, side, n, ease, follow), "end": cb, "side": side}
     mA, mB = A[..., 3] > 127, B[..., 3] > 127
     colA, colB = _colour_field(A), _colour_field(B)
     sdA, sdB = (_sdf(mA), _sdf(mB)) if mode == "morph" else (None, None)
@@ -1284,6 +1388,7 @@ def main():
     mo.add_argument("--frames", type=int, default=6, help="frames between the two sprites")
     mo.add_argument("--ease", choices=EASES, default="inout")
     mo.add_argument("--mode", choices=MORPH_MODES, default="morph")
+    mo.add_argument("--follow", type=float, default=0.3, help="flow: 0 pieces stay near, 1 pieces follow colour")
     mo.add_argument("--anchor", choices=ANCHORS, default="center")
     mo.add_argument("--side", type=int, default=None, help="canvas size (default: the sprites' largest side, up to 8)")
     tb = sub.add_parser("transition-build", help="the sheet, the json and the gif of a transition folder")
@@ -1397,7 +1502,9 @@ def main():
         sheet(a.dst, a.rows, a.cell)
     elif a.cmd == "morph":
         try:
-            r = morph_frames(Image.open(a.src), Image.open(a.dst_sprite), a.frames, a.ease, a.mode, a.anchor, a.side)
+            r = morph_frames(
+                Image.open(a.src), Image.open(a.dst_sprite), a.frames, a.ease, a.mode, a.anchor, a.side, a.follow
+            )
         except ValueError as e:
             print(f"error: {e}", file=sys.stderr)
             return 2

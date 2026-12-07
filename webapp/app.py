@@ -2346,6 +2346,7 @@ def transition_options(b: dict) -> dict:
         "frames": frames,
         "ease": b.get("ease") or "inout",
         "mode": b.get("mode") or "morph",
+        "follow": body_get(b, "follow", 0.3, float),
         "anchor": b.get("anchor") or "center",
         "fps": body_get(b, "fps", 10, int),
         "loop": b.get("loop") or "loop",
@@ -2353,6 +2354,8 @@ def transition_options(b: dict) -> dict:
     }
     if o["ease"] not in pxtool.EASES or o["mode"] not in pxtool.MORPH_MODES or o["anchor"] not in pxtool.ANCHORS:
         raise HTTPException(400, "unknown ease, mode or anchor")
+    if not 0 <= o["follow"] <= 1:
+        raise HTTPException(400, "follow: between 0 and 1")
     if o["loop"] not in pxtool.LOOPS or not 1 <= o["fps"] <= 60:
         raise HTTPException(400, "loop: none, loop or pingpong; fps: 1 to 60")
     if b.get("size") not in (None, ""):
@@ -2376,7 +2379,7 @@ async def api_transitions_preview(request: Request):
     pa, pb = transition_sprites(b)
     try:
         with Image.open(pa) as a, Image.open(pb) as c:
-            r = pxtool.morph_frames(a, c, o["frames"], o["ease"], o["mode"], o["anchor"], o["size"])
+            r = pxtool.morph_frames(a, c, o["frames"], o["ease"], o["mode"], o["anchor"], o["size"], o["follow"])
     except (OSError, UnidentifiedImageError, ValueError) as e:
         raise HTTPException(400, str(e)) from e
     urls = []
@@ -2409,6 +2412,8 @@ async def api_transitions(request: Request):
         o["ease"],
         "--mode",
         o["mode"],
+        "--follow",
+        str(o["follow"]),
         "--anchor",
         o["anchor"],
         "--fps",

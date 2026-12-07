@@ -635,9 +635,10 @@ def test_transitions_preview_and_job(client, env):
     assert r.status_code == 200
     d = r.json()
     assert len(d["frames"]) == 5 and d["frames"][0].startswith("data:image/png;base64,") and d["side"] % 8 == 0
-    for bad in ({"frames": 0}, {"frames": 65}, {"mode": "x"}, {"fps": 99}, {"size": 12}, {"from": ""}):
+    for bad in ({"frames": 0}, {"frames": 65}, {"mode": "x"}, {"fps": 99}, {"follow": 2}, {"size": 12}, {"from": ""}):
         assert client.post("/api/transitions/preview", json={**body, **bad}).status_code == 400
     assert client.post("/api/transitions/preview", json={**body, "from": "/etc/passwd"}).status_code in (400, 403, 404)
+    assert client.post("/api/transitions/preview", json={**body, "mode": "flow", "follow": 0.5}).status_code == 200
     j = client.post("/api/transitions", json={**body, "name": "walk"})
     assert j.status_code == 200, j.text
     job = j.json()

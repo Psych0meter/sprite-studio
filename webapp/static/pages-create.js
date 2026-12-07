@@ -285,7 +285,7 @@ function readFile(file) {
 
 routes.transitions = async (main, _parts, params) => {
   const f = Object.assign({
-    model: "", from: "", to: "", frames: 6, ease: "inout", mode: "morph", anchor: "center", size: "", fps: 10, loop: "loop",
+    model: "", from: "", to: "", frames: 6, ease: "inout", mode: "morph", follow: 0.3, anchor: "center", size: "", fps: 10, loop: "loop",
     name: "transition", refine: false, group: "", kind: "", extra: "", denoise: 0.35, seed: "", lora: "",
   }, store.get("trans", {}), { from: "", to: "" });
   if (params.get("model")) f.model = params.get("model");
@@ -365,7 +365,7 @@ routes.transitions = async (main, _parts, params) => {
     h("input", { id, type: "number", min, max, step, value: f[key], onchange: (e) => { f[key] = e.target.value; remember(); refreshPreview(); } }),
     hint ? h("div", { class: "hint" }, hint) : null);
   const choose = (label, key, opts, hint) => h("div", { class: "field" }, h("span", { class: "label" }, label),
-    seg(opts, f[key], (v) => { f[key] = v; remember(); refreshPreview(); }), hint ? h("div", { class: "hint" }, hint) : null);
+    seg(opts, f[key], (v) => { f[key] = v; remember(); if (key === "mode") draw(); refreshPreview(); }), hint ? h("div", { class: "hint" }, hint) : null);
 
   const draw = () => {
     form.innerHTML = "";
@@ -383,8 +383,9 @@ routes.transitions = async (main, _parts, params) => {
       num("t-frames", "Frames between", "frames", 1, 64, 1, "Without the two sprites."),
       num("t-fps", "Frames per second", "fps", 1, 60, 1),
       num("t-size", "Frame size (px)", "size", 8, 1024, 8, "Empty: the largest sprite, up to 8.")));
-    form.append(choose("Change", "mode", [{ id: "morph", label: "Morph the shape" }, { id: "dissolve", label: "Dissolve" }],
-      "Morph moves the outline from one shape to the other. Dissolve cuts both shapes as they are."));
+    form.append(choose("Change", "mode", [{ id: "morph", label: "Morph the shape" }, { id: "flow", label: "Move the pieces" }, { id: "dissolve", label: "Dissolve" }],
+      "Morph moves the outline from one shape to the other. Move the pieces slides the pixels from one sprite to the other, changing colour on the way. Dissolve cuts both shapes as they are."));
+    if (f.mode === "flow") form.append(num("t-follow", "Pieces follow colour (0 to 1)", "follow", 0, 1, 0.1, "Low: a pixel goes to the nearest place. High: a bright core finds the other sprite's bright core, even far away."));
     form.append(choose("Speed", "ease", [{ id: "inout", label: "Slow ends" }, { id: "linear", label: "Even" }, { id: "in", label: "Speeds up" }, { id: "out", label: "Slows down" }]));
     form.append(choose("Sprites sit", "anchor", [{ id: "center", label: "In the middle" }, { id: "bottom", label: "On the same line" }],
       "On the same line suits walking or standing sprites."));
