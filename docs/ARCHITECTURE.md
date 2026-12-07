@@ -23,7 +23,7 @@ and the main algorithms. For contributors; users want [GUIDE.md](GUIDE.md).
 ## 2. Components
 
 ```
-webapp/static/   index.html, app.css, app.js       single-page app (hash routing)
+webapp/static/   index.html, login.html, app.css, app.js   single-page app (hash routing)
                  palette.js                        palette arithmetic (mirrors pxtool.py)
                  markdown.js                       release notes (Markdown) read into a tree
 webapp/app.py    FastAPI: REST API, job queue, file serving, settings
@@ -387,6 +387,10 @@ The stored `previews` list is unchanged (`"prompt --n words to avoid"`).
   with its route or when its host element leaves the page. Progress bars
   are painted in place from the status bar's loop (the `status` event), so a
   running job costs one request per 2.5 s in total, not one per view.
+
+### 7.x Style rules
+
+`app.css` holds the tokens (`--space-1..5`, `--surface-deep`, `--rail-bg`, `--log-bg`...) and the utilities (`mt-N`, `mb-N`, `gap-N`, `row end`, `modal-sm/md/lg/xl`). Pages use them instead of inline `style:`, which stays for values that are really computed (bar widths, zoom). Button classes go in one order: `btn primary|ghost danger sm block`. `login.html` uses `app.css` too.
 
 ## 8. Tests
 

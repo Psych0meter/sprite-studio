@@ -242,9 +242,9 @@ function pager(total, state, onChange) {
   const go = (n) => { state.page = n; onChange(); };
   return h("div", { class: "pager" },
     h("span", { class: "muted small" }, `${state.page * size + 1} to ${Math.min(total, (state.page + 1) * size)} of ${total}`),
-    h("button", { class: "btn sm ghost", type: "button", disabled: state.page === 0, "aria-label": "Previous page", onclick: () => go(state.page - 1) }, "‹"),
+    h("button", { class: "btn ghost sm", type: "button", disabled: state.page === 0, "aria-label": "Previous page", onclick: () => go(state.page - 1) }, "‹"),
     h("span", { class: "small" }, `Page ${state.page + 1} of ${pages}`),
-    h("button", { class: "btn sm ghost", type: "button", disabled: state.page >= pages - 1, "aria-label": "Next page", onclick: () => go(state.page + 1) }, "›"),
+    h("button", { class: "btn ghost sm", type: "button", disabled: state.page >= pages - 1, "aria-label": "Next page", onclick: () => go(state.page + 1) }, "›"),
     h("select", { "aria-label": "Rows per page", style: { width: "auto" }, onchange: (e) => { state.size = Number(e.target.value); state.page = 0; onChange(); } },
       PAGE_SIZES.map((n) => h("option", { value: n, selected: n === size }, `${n} per page`))));
 }
@@ -419,13 +419,13 @@ function openSprite(path, title) {
   };
   const zoomSeg = seg([{ id: "fit2", label: "Fit" }, ...[1, 2, 4, 8, 12].map((z) => ({ id: z, label: z + "×" }))], zoom, (z) => { zoom = z; draw(); });
   const box = h("div", { class: "modal-box" },
-    h("div", { class: "row between", style: { marginBottom: "12px" } },
+    h("div", { class: "row between mb-3" },
       h("strong", { class: "mono" }, title || base(path)),
       h("div", { class: "row" }, zoomSeg,
         h("label", { class: "check small" }, h("input", { type: "checkbox", checked: grid, onchange: (e) => { grid = e.target.checked; draw(); } }), "Pixel grid"),
         h("a", { class: "btn sm", href: fileUrl(path), download: base(path) + ".png", html: ICONS.download + "PNG" }),
-        h("button", { class: "btn sm ghost", onclick: closeModal }, "Close"))),
-    stage, h("div", { class: "row", style: { marginTop: "10px" } }, info, h("span", { class: "faint small mono" }, path)));
+        h("button", { class: "btn ghost sm", onclick: closeModal }, "Close"))),
+    stage, h("div", { class: "row mt-3" }, info, h("span", { class: "faint small mono" }, path)));
   m.innerHTML = "";
   m.append(box);
   m.hidden = false;
@@ -489,11 +489,11 @@ function touchUp(v, set) {
       const j = await attempt(() => api("/generate", { body }), "Touch-up queued");
       if (j) { closeModal(); location.hash = "#/jobs/" + j.id; }
     };
-    const box = h("div", { class: "modal-box", style: { maxWidth: "980px" } },
-      h("div", { class: "row between", style: { marginBottom: "12px" } },
+    const box = h("div", { class: "modal-box modal-lg" },
+      h("div", { class: "row between mb-3" },
         h("div", {}, h("h2", { style: { margin: 0 } }, "Touch up " + base(v.path)),
           h("div", { class: "small muted" }, "Paint the pixels to redraw (right click or Shift to erase). Everything else stays as it is.")),
-        h("button", { class: "btn sm ghost", onclick: closeModal }, "Close")),
+        h("button", { class: "btn ghost sm", onclick: closeModal }, "Close")),
       h("div", { class: "row", style: { alignItems: "flex-start", gap: "18px" } },
         stage,
         h("div", { style: { width: "280px" } },
@@ -501,8 +501,8 @@ function touchUp(v, set) {
             seg([1, 2, 3, 5].map((b) => ({ id: b, label: b + " px" })), brush, (b) => { brush = b; })),
           h("div", { class: "field" }, h("span", { class: "label" }, "Mode"),
             seg([{ id: false, label: "Paint" }, { id: true, label: "Erase" }], erase, (m) => { erase = m; })),
-          h("div", { class: "row", style: { marginTop: "10px" } }, countLbl,
-            h("button", { class: "btn sm ghost", onclick: () => { mask.fill(0); paintAll(); } }, "Clear")),
+          h("div", { class: "row mt-3" }, countLbl,
+            h("button", { class: "btn ghost sm", onclick: () => { mask.fill(0); paintAll(); } }, "Clear")),
           h("div", { class: "field" }, h("label", {}, "What to draw there (optional)"),
             h("input", { type: "text", placeholder: "twin cannons, glowing core", oninput: (e) => { extra = e.target.value; } })),
           h("div", { class: "field" }, h("label", {}, "How much it changes"),
@@ -511,7 +511,7 @@ function touchUp(v, set) {
             h("div", { class: "range-ends" }, h("span", {}, "Clean it up"), h("span", {}, "Redraw it"))),
           h("div", { class: "field" }, h("label", {}, "Variants"),
             h("input", { type: "number", min: 1, max: 12, value: count, oninput: (e) => { count = Number(e.target.value) || 4; } })),
-          h("button", { class: "btn primary block", style: { marginTop: "16px" }, onclick: send }, "Redraw the marked pixels"))));
+          h("button", { class: "btn primary block mt-4", onclick: send }, "Redraw the marked pixels"))));
     const m = $("#modal");
     m.innerHTML = "";
     m.append(box);
@@ -536,9 +536,9 @@ function dialog({ title, text, input, value = "", placeholder = "", hint = "", o
       title ? h("h2", {}, title) : null,
       text ? h("p", { class: "dialog-text" }, text) : null,
       input ? h("div", { class: "field" }, input === true ? null : h("label", {}, input), field, hint ? h("div", { class: "hint" }, hint) : null) : null,
-      h("div", { class: "row", style: { marginTop: "18px", justifyContent: "flex-end" } },
+      h("div", { class: "row end mt-5" },
         h("button", { class: "btn ghost", type: "button", onclick: () => done(input ? null : false) }, cancel),
-        h("button", { class: "btn " + (danger ? "danger-solid" : "primary"), type: "button", onclick: submit }, ok))));
+        h("button", { class: "btn" + (danger ? "danger-solid" : "primary"), type: "button", onclick: submit }, ok))));
     layer.addEventListener("click", (e) => { if (e.target === layer) done(input ? null : false); });
     document.addEventListener("keydown", onKey, true);
     document.body.append(layer);
@@ -577,7 +577,7 @@ function pickDialog({ title, text, choices, multi = true, input = "", ok = "OK",
       h("h2", {}, title), text ? h("p", { class: "dialog-text" }, text) : null,
       choices.length ? chips : h("p", { class: "muted small" }, none || "Nothing to pick from yet."),
       field ? h("div", { class: "field" }, field) : null,
-      h("div", { class: "row", style: { marginTop: "18px", justifyContent: "flex-end" } },
+      h("div", { class: "row end mt-5" },
         h("button", { class: "btn ghost", type: "button", onclick: () => done(null) }, "Cancel"),
         h("button", { class: "btn primary", type: "button", onclick: submit }, ok))));
     layer.addEventListener("click", (e) => { if (e.target === layer) done(null); });
@@ -607,7 +607,7 @@ function askFields(title, fields, ok = "OK") {
     layer.append(h("div", { class: "modal-box dialog-box", role: "dialog", "aria-modal": "true" },
       h("h2", {}, title),
       ...fields.map((f, i) => h("div", { class: "field" }, h("label", {}, f.label), inputs[i], f.hint ? h("div", { class: "hint" }, f.hint) : null)),
-      h("div", { class: "row", style: { marginTop: "18px", justifyContent: "flex-end" } },
+      h("div", { class: "row end mt-5" },
         h("button", { class: "btn ghost", type: "button", onclick: () => done(null) }, "Cancel"),
         h("button", { class: "btn primary", type: "button", onclick: submit }, ok))));
     layer.addEventListener("click", (e) => { if (e.target === layer) done(null); });
@@ -735,15 +735,15 @@ async function recolourDialog(v, done) {
     stage.append(h("div", {}, h("div", { class: "label" }, "Now"), h("div", { class: "pal-stage " + ltClass() }, palettePreview(v.path, null, z))),
       h("div", {}, h("div", { class: "label" }, "With the palette"), h("div", { class: "pal-stage " + ltClass() }, pal ? palettePreview(v.path, pal, z) : null)));
   };
-  const box = h("div", { class: "modal-box", style: { maxWidth: "980px" } },
-    h("div", { class: "row between", style: { marginBottom: "12px" } }, h("strong", {}, "Recolour " + (v.label || v.name)),
-      h("button", { class: "btn sm ghost", onclick: closeModal }, "Close")),
-    S.palettes.length ? h("div", { class: "row", style: { marginBottom: "14px" } },
+  const box = h("div", { class: "modal-box modal-lg" },
+    h("div", { class: "row between mb-3" }, h("strong", {}, "Recolour " + (v.label || v.name)),
+      h("button", { class: "btn ghost sm", onclick: closeModal }, "Close")),
+    S.palettes.length ? h("div", { class: "row mb-4" },
       h("select", { style: { width: "auto" }, onchange: (e) => { pid = e.target.value; draw(); } }, S.palettes.map((p) => h("option", { value: p.id }, p.label))),
       h("a", { href: "#/palettes", class: "small", onclick: closeModal }, "Edit the palettes"))
       : h("div", { class: "note warn" }, "No palette yet. ", h("a", { href: "#/palettes", onclick: closeModal }, "Make one on the Palettes page"), "."),
     stage,
-    h("div", { class: "row", style: { marginTop: "16px" } },
+    h("div", { class: "row mt-4" },
       h("button", { class: "btn primary", disabled: !S.palettes.length, onclick: async () => {
         const r = await attempt(() => api("/palettes/apply", { body: { paths: [v.path], id: pid } }));
         if (r) { toast("Saved as " + base(r.files[0])); closeModal(); done && done(); }
@@ -833,15 +833,15 @@ async function cleanupDialog(v, set, done) {
       select("outline_style", "Outline style", [["dark", "Dark: the darkest colour"], ["selective", "Selective: a darker shade of the sprite's own colour"]],
         "Selective outlining softens the silhouette and makes the sprite read as one form; a dark outline separates it more from any background."),
       select("keep_green", "Greens of its own", [["auto", "Detect"], ["on", "Keep them"], ["off", "Treat as background"]]),
-      h("button", { class: "btn sm ghost", style: { marginTop: "6px" }, onclick: () => { Object.assign(f, CLEAN_DEFAULTS); drawControls(); later(); } }, "Reset the settings"));
+      h("button", { class: "btn ghost sm mt-2", onclick: () => { Object.assign(f, CLEAN_DEFAULTS); drawControls(); later(); } }, "Reset the settings"));
   };
   keepBtn.onclick = async () => {
     const r = await attempt(() => api("/results/cleanup", { body: Object.assign(body(), { save: true }) }));
     if (r) { toast("Saved as " + base(r.file)); closeModal(); done && done(); }
   };
-  const box = h("div", { class: "modal-box", style: { maxWidth: "1180px", maxHeight: "92vh", overflow: "auto" } },
-    h("div", { class: "row between", style: { marginBottom: "12px" } }, h("strong", {}, "Clean up again: " + (v.label || v.name)),
-      h("div", { class: "row" }, keepBtn, h("button", { class: "btn sm ghost", onclick: () => { clearTimeout(timer); ticket++; closeModal(); } }, "Close"))),
+  const box = h("div", { class: "modal-box modal-xl" },
+    h("div", { class: "row between mb-3" }, h("strong", {}, "Clean up again: " + (v.label || v.name)),
+      h("div", { class: "row" }, keepBtn, h("button", { class: "btn ghost sm", onclick: () => { clearTimeout(timer); ticket++; closeModal(); } }, "Close"))),
     h("p", { class: "small muted", style: { marginTop: 0, maxWidth: "80ch" } },
       "The model's render is read again with these settings: no new rendering, nothing changes until you keep it. The new sprite is saved next to this one as <name>_c<number>."),
     h("div", { class: "row", style: { gap: "24px", alignItems: "flex-start", flexWrap: "wrap" } },
@@ -884,11 +884,11 @@ function jobPanel(jobId, onDone, opts = {}) {
         h("div", {}, h("h2", {}, j.title), h("div", { class: "small" }, statusLabel(j),
           h("span", { class: "muted" }, "  ", j.started ? (ended ? fmtDur(j.ended - j.started) : fmtDur(Date.now() / 1000 - j.started)) : ""))),
         h("div", { class: "row" },
-          !ended ? h("button", { class: "btn sm danger", onclick: () => attempt(() => api(`/jobs/${j.id}/cancel`, { body: {} }), "Cancelled") }, "Cancel") : null,
-          opts.detail ? null : h("button", { class: "btn sm ghost", onclick: () => { showLog = !showLog; loop.poll({ force: true }); } }, showLog ? "Hide log" : "Show log"),
-          opts.detail ? null : h("a", { class: "btn sm ghost", href: "#/jobs/" + j.id }, "Full log and details"))),
+          !ended ? h("button", { class: "btn danger sm", onclick: () => attempt(() => api(`/jobs/${j.id}/cancel`, { body: {} }), "Cancelled") }, "Cancel") : null,
+          opts.detail ? null : h("button", { class: "btn ghost sm", onclick: () => { showLog = !showLog; loop.poll({ force: true }); } }, showLog ? "Hide log" : "Show log"),
+          opts.detail ? null : h("a", { class: "btn ghost sm", href: "#/jobs/" + j.id }, "Full log and details"))),
       progressBar(j),
-      h("p", { class: "small muted", style: { marginTop: "6px" } }, (j.progress && j.progress.text) || ""),
+      h("p", { class: "small muted mt-2" }, (j.progress && j.progress.text) || ""),
       j.error ? h("div", { class: "note bad" }, j.error) : null,
     );
     if (log !== null) {
@@ -1034,7 +1034,7 @@ function head(title, text, ...actions) {
 routes[""] = async (main) => {
   main.append(head("Overview", "What the GPU is doing, and the latest sprites."));
   if (!S.catalog.models.length) {
-    main.append(h("div", { class: "panel", style: { marginBottom: "16px" } }, h("h2", {}, "Getting started"),
+    main.append(h("div", { class: "panel mb-4" }, h("h2", {}, "Getting started"),
       h("ol", { class: "small", style: { lineHeight: 1.8, margin: 0 } },
         h("li", {}, h("a", { href: "#/models" }, "Models"), ": create a model (empty, or from the Generic template set) and add its sprites: a folder, a zip or a few PNG files."),
         h("li", {}, "Give it groups (families, teams...) and kinds (sizes), with the words that describe them."),
@@ -1049,7 +1049,7 @@ routes[""] = async (main) => {
   // Are ComfyUI and kohya sd-scripts behind their upstream? The Updates page has the details and the buttons.
   let behind = null;
   const updatesBox = () => h("div", { class: "row", style: { gap: "8px", margin: "8px 0 10px" } },
-    h("a", { class: "btn sm ghost", href: "#/updates" }, "Updates"),
+    h("a", { class: "btn ghost sm", href: "#/updates" }, "Updates"),
     behind ? h("span", { class: "tag amber" }, `update available: ${behind.join(", ")}`) : null);
   api("/updates", { quiet: true }).then((u) => {
     const names = u.items.filter((it) => it.ok && it.behind).map((it) => it.name);
@@ -1067,14 +1067,14 @@ routes[""] = async (main) => {
       isAdmin() ? updatesBox() : null,
       isAdmin() ? h("div", { class: "row" },
         c.up ? h("button", { class: "btn sm", onclick: () => attempt(() => api("/comfy/restart", { body: {} }), "Restarting ComfyUI") }, "Restart")
-          : h("button", { class: "btn sm primary", onclick: () => attempt(() => api("/comfy/start", { body: {} }), "Starting ComfyUI") }, "Start"),
-        c.up ? h("button", { class: "btn sm ghost", onclick: () => attempt(() => api("/comfy/stop", { body: {} }), "Stopping ComfyUI") }, "Stop") : null) : null));
+          : h("button", { class: "btn primary sm", onclick: () => attempt(() => api("/comfy/start", { body: {} }), "Starting ComfyUI") }, "Start"),
+        c.up ? h("button", { class: "btn ghost sm", onclick: () => attempt(() => api("/comfy/stop", { body: {} }), "Stopping ComfyUI") }, "Stop") : null) : null));
     const run = st.running;
     cards.append(h("div", { class: "panel" },
       h("div", { class: "panel-head" }, h("h2", {}, "Working on"), h("a", { href: "#/jobs", class: "small" }, "All jobs")),
-      run.length ? run.map((j) => h("div", { style: { marginBottom: "10px" } },
+      run.length ? run.map((j) => h("div", { class: "mb-3" },
         h("div", { class: "row between" }, h("a", { href: "#/jobs/" + j.id }, j.title), h("span", { class: "muted small" }, fmtDur(Date.now() / 1000 - j.started))),
-        progressBar(j), h("div", { class: "small muted", style: { marginTop: "4px" } }, (j.progress && j.progress.text) || "")))
+        progressBar(j), h("div", { class: "small muted mt-1" }, (j.progress && j.progress.text) || "")))
         : h("p", { class: "muted" }, "Nothing running."),
       st.queued.length ? h("div", { class: "small" }, h("div", { class: "label" }, "Waiting"), st.queued.map((j) => h("div", {}, h("a", { href: "#/jobs/" + j.id }, j.title)))) : null));
     const loras = S.catalog.loras;
@@ -1149,14 +1149,14 @@ routes.generate = async (main, _parts, params) => {
       h("div", { class: "chips" }, visibleModels().map((x) => h("button", { type: "button", class: "chip" + (x.id === f.model ? " on" : ""),
         onclick: async () => { f.model = x.id; f.init = ""; f.lora = ""; fixChoices(); remember(); await busyWhile([form, side], loadSprites); draw(); drawSide(); } }, x.label)))),
       loraNote(m, f.lora));
-    form.append(h("div", { class: "inline-fields", style: { marginTop: "14px" } },
+    form.append(h("div", { class: "inline-fields mt-4" },
       h("div", { class: "field" }, h("label", { for: "f-group" }, "Group"),
         h("select", { id: "f-group", onchange: (e) => { f.group = e.target.value; remember(); draw(); drawSide(); } },
           m.groups.map((x) => h("option", { value: x.id, selected: x.id === f.group }, x.label + (x.enabled ? "" : " (not trained)"))))),
       m.kinds.length ? h("div", { class: "field" }, h("label", { for: "f-kind" }, "Kind"),
         h("select", { id: "f-kind", onchange: (e) => { f.kind = e.target.value; remember(); draw(); } },
           m.kinds.map((x) => h("option", { value: x.id, selected: x.id === f.kind }, `${x.label} (${x.size} px)`)))) : null));
-    form.append(h("p", { class: "hint", style: { marginTop: "6px" } }, "Prompt starts with: ",
+    form.append(h("p", { class: "hint mt-2" }, "Prompt starts with: ",
       h("span", { class: "mono" }, [m.trigger, g && g.words, k && k.words].filter(Boolean).join(", "))));
 
     form.append(h("div", { class: "field" }, h("label", { for: "f-extra" }, "Description"),
@@ -1195,19 +1195,19 @@ routes.generate = async (main, _parts, params) => {
         oninput: (e) => { f.colours = e.target.value; remember(); } }),
       h("div", { class: "hint" }, "Empty: read from the sprites. Or your own words: \"dark grey body, bright glowing green lights\".")));
 
-    form.append(h("div", { class: "field", style: { marginTop: "14px" } }, h("label", { for: "f-lora" }, "LoRA"),
+    form.append(h("div", { class: "field mt-4" }, h("label", { for: "f-lora" }, "LoRA"),
       h("select", { id: "f-lora", onchange: (e) => { f.lora = e.target.value; remember(); draw(); } }, loraOptions(m, f.lora)),
       h("div", { class: "hint" }, "Default: the epoch chosen with Use on the Train page. Pick another installed LoRA (another epoch, another model's) to generate with it this time only.")));
-    form.append(h("div", { class: "inline-fields", style: { marginTop: "14px" } },
+    form.append(h("div", { class: "inline-fields mt-4" },
       h("div", { class: "field" }, h("label", { for: "f-count" }, "Variants"), h("input", { id: "f-count", type: "number", min: 1, max: 32, value: f.count, oninput: (e) => { f.count = e.target.value; remember(); } })),
       h("div", { class: "field" }, h("label", { for: "f-size" }, "Size (px)"), h("input", { id: "f-size", type: "number", min: 8, max: 1024, step: 8, value: f.size, placeholder: (k && k.size) || m.size, oninput: (e) => { f.size = e.target.value; remember(); } })),
       h("div", { class: "field" }, h("label", { for: "f-seed" }, "Seed"), h("input", { id: "f-seed", type: "number", value: f.seed, placeholder: "random", oninput: (e) => { f.seed = e.target.value; } }))));
 
-    const adv = keepOpen("generate-more", h("details", { style: { marginTop: "16px" } }, h("summary", { class: "label", style: { cursor: "pointer" } }, "More settings")));
-    adv.append(h("div", { class: "inline-fields", style: { marginTop: "12px" } },
+    const adv = keepOpen("generate-more", h("details", { class: "mt-4" }, h("summary", { class: "label", style: { cursor: "pointer" } }, "More settings")));
+    adv.append(h("div", { class: "inline-fields mt-3" },
       h("div", { class: "field" }, h("label", { for: "f-strength" }, "Strength"),
         h("input", { id: "f-strength", type: "number", min: 0, max: 1.6, step: 0.05, value: f.strength, oninput: (e) => { f.strength = e.target.value; remember(); } }))));
-    adv.append(h("div", { class: "inline-fields", style: { marginTop: "14px" } },
+    adv.append(h("div", { class: "inline-fields mt-4" },
       m.kinds.length ? h("div", { class: "field" }, h("label", { for: "f-refs" }, "Colours from the kind"),
         h("select", { id: "f-refs", onchange: (e) => { f.refs_kind = e.target.value; remember(); } },
           h("option", { value: "" }, "The same kind"), m.kinds.map((x) => h("option", { value: x.id, selected: x.id === f.refs_kind }, x.label)))) : null,
@@ -1219,14 +1219,14 @@ routes.generate = async (main, _parts, params) => {
         h("select", { id: "f-green", onchange: (e) => { f.keep_green = e.target.value; remember(); } },
           [["auto", "Detect"], ["on", "Keep them"]].map(([v, l]) => h("option", { value: v, selected: v === f.keep_green }, l))))));
     const kfill = (k && Number(k.fill)) || 0;
-    adv.append(h("div", { class: "field", style: { marginTop: "14px" } }, h("label", { for: "f-fill" }, "Fill (%)"),
+    adv.append(h("div", { class: "field mt-4" }, h("label", { for: "f-fill" }, "Fill (%)"),
       h("input", { id: "f-fill", type: "number", min: 0, max: 100, step: 5, value: f.fill, placeholder: f.start === "sprite" ? "like the original" : kfill ? `${kfill} (the kind's)` : "as drawn",
         oninput: (e) => { f.fill = e.target.value; remember(); } }),
       h("div", { class: "hint" }, "How much of the canvas the sprite's longest side takes: 100 edge to edge, 90 leaves a small margin. Empty: the kind's setting for new sprites; a remaster keeps the original's size.")));
-    adv.append(h("div", { class: "field", style: { marginTop: "14px" } }, h("label", { for: "f-pal" }, "Palette"),
+    adv.append(h("div", { class: "field mt-4" }, h("label", { for: "f-pal" }, "Palette"),
       h("select", { id: "f-pal", onchange: (e) => { f.palette = e.target.value; remember(); draw(); } }, paletteOptions(f.palette, g && g.palette)),
       h("div", { class: "hint" }, "Colours and tuning put on the results. ", h("a", { href: "#/palettes" }, "Palettes"))));
-    adv.append(h("label", { class: "check small", style: { marginTop: "12px" } }, h("input", { type: "checkbox", checked: f.no_tidy, onchange: (e) => { f.no_tidy = e.target.checked; remember(); } }), "No outline"));
+    adv.append(h("label", { class: "check small mt-3" }, h("input", { type: "checkbox", checked: f.no_tidy, onchange: (e) => { f.no_tidy = e.target.checked; remember(); } }), "No outline"));
     adv.append(h("div", { class: "field" }, h("label", { for: "f-outline" }, "Outline style"),
       h("select", { id: "f-outline", onchange: (e) => { f.outline_style = e.target.value; remember(); } },
         [["dark", "Dark: the darkest colour"], ["selective", "Selective: a darker shade of the sprite's own colour"]].map(([v, l]) => h("option", { value: v, selected: v === f.outline_style }, l))),
@@ -1235,12 +1235,12 @@ routes.generate = async (main, _parts, params) => {
       h("input", { id: "f-name", type: "text", value: f.name, placeholder: `${f.kind || f.model}_${f.group}`, oninput: (e) => { f.name = e.target.value; remember(); } })));
     form.append(adv);
     const activePal = f.palette === "none" ? null : S.palettes.find((p) => p.id === (f.palette || (g && g.palette)));
-    if (activePal) form.append(h("div", { class: "note", style: { marginTop: "14px" } }, "Palette ", h("b", {}, activePal.label), f.palette ? "" : " (the group's)",
+    if (activePal) form.append(h("div", { class: "note mt-4" }, "Palette ", h("b", {}, activePal.label), f.palette ? "" : " (the group's)",
       ` is put on the results (${({ tune: "tuning only", snap: "snapped to its colours", match: "light matched, then snapped" })[activePal.mode]}). `,
       swatchStrip(activePal.colours.length ? activePal.colours : [], activePal.tune)));
 
-    if (S.status && !S.status.comfy.up) form.append(h("div", { class: "note warn", style: { marginTop: "14px" } }, "ComfyUI is stopped. Start it on the Overview."));
-    form.append(h("div", { style: { marginTop: "18px" } }, h("button", { class: "btn primary block", type: "submit", disabled: loraMissing,
+    if (S.status && !S.status.comfy.up) form.append(h("div", { class: "note warn mt-4" }, "ComfyUI is stopped. Start it on the Overview."));
+    form.append(h("div", { class: "mt-5" }, h("button", { class: "btn primary block", type: "submit", disabled: loraMissing,
       title: loraMissing ? "No LoRA installed for this model: see the note at the top" : "" }, `Generate ${f.count} variant${Number(f.count) === 1 ? "" : "s"}`)));
   };
 
@@ -1357,7 +1357,7 @@ routes.transitions = async (main, _parts, params) => {
     show();
     timer = setInterval(show, Math.round(1000 / preview.fps));
     previewPanel.append(big,
-      h("div", { class: "sprite-row", style: { marginTop: "10px" } }, preview.frames.map((u, i) => h("div", { class: "tile" },
+      h("div", { class: "sprite-row mt-3" }, preview.frames.map((u, i) => h("div", { class: "tile" },
         h("img", { class: "px", src: u, style: { width: "64px", height: "64px", imageRendering: "pixelated" }, alt: "" }),
         h("span", { class: "small muted" }, i === 0 ? "first" : i === preview.frames.length - 1 ? "last" : String(i))))),
       h("p", { class: "hint" }, `${preview.frames.length} frames of ${preview.side}×${preview.side} px. The redrawn version looks different: this is the computed one.`));
@@ -1400,13 +1400,13 @@ routes.transitions = async (main, _parts, params) => {
     form.append(h("div", { class: "field" }, h("span", { class: "label" }, "Sprites from"),
       h("div", { class: "chips" }, visibleModels().map((x) => h("button", { type: "button", class: "chip" + (x.id === f.model ? " on" : ""),
         onclick: async () => { f.model = x.id; f.from = ""; f.to = ""; f.group = ""; f.kind = ""; f.lora = ""; remember(); await busyWhile([form, side], loadSprites); draw(); drawSide(); refreshPreview(); } }, x.label)))));
-    form.append(h("div", { class: "inline-fields", style: { marginTop: "14px" } },
+    form.append(h("div", { class: "inline-fields mt-4" },
       h("div", { class: "field" }, h("span", { class: "label" }, "First"), h("div", { class: "mono small" }, f.from ? f.from.split("/").pop() : "not picked"),
         h("button", { type: "button", class: "btn sm", onclick: () => { pickFor = "from"; drawSide(); } }, "Pick")),
       h("div", { class: "field" }, h("span", { class: "label" }, "Last"), h("div", { class: "mono small" }, f.to ? f.to.split("/").pop() : "not picked"),
         h("button", { type: "button", class: "btn sm", onclick: () => { pickFor = "to"; drawSide(); } }, "Pick")),
       h("button", { type: "button", class: "btn sm", title: "Swap the two sprites", onclick: () => { [f.from, f.to] = [f.to, f.from]; draw(); drawSide(); refreshPreview(); } }, "Swap")));
-    form.append(h("div", { class: "inline-fields", style: { marginTop: "14px" } },
+    form.append(h("div", { class: "inline-fields mt-4" },
       num("t-frames", "Frames between", "frames", 1, 64, 1, "Without the two sprites."),
       num("t-fps", "Frames per second", "fps", 1, 60, 1),
       num("t-size", "Frame size (px)", "size", 8, 1024, 8, "Empty: the largest sprite, up to 8.")));
@@ -1418,7 +1418,7 @@ routes.transitions = async (main, _parts, params) => {
     form.append(choose("Plays", "loop", [{ id: "loop", label: "Loop" }, { id: "pingpong", label: "There and back" }, { id: "none", label: "Once" }]));
     form.append(h("div", { class: "field" }, h("label", { for: "t-name" }, "Name"),
       h("input", { id: "t-name", type: "text", value: f.name, onchange: (e) => { f.name = e.target.value.trim() || "transition"; remember(); } })));
-    form.append(h("label", { class: "check", style: { marginTop: "10px" } },
+    form.append(h("label", { class: "check mt-3" },
       h("input", { type: "checkbox", checked: f.refine, onchange: (e) => { f.refine = e.target.checked; remember(); draw(); } }), "Redraw the frames in between with the model"));
     if (f.refine) {
       if (!m.groups.some((g) => g.id === f.group)) f.group = (m.groups.find((g) => g.enabled) || m.groups[0] || {}).id || "";
@@ -1441,7 +1441,7 @@ routes.transitions = async (main, _parts, params) => {
           h("input", { id: "t-seed", type: "number", value: f.seed, placeholder: "random", onchange: (e) => { f.seed = e.target.value; remember(); } }),
           h("div", { class: "hint" }, "One seed for every frame keeps them alike."))));
     }
-    form.append(h("div", { class: "row", style: { marginTop: "14px" } }, h("button", { class: "btn primary", type: "submit" }, f.refine ? "Make the transition (GPU)" : "Make the transition")));
+    form.append(h("div", { class: "row mt-4" }, h("button", { class: "btn primary", type: "submit" }, f.refine ? "Make the transition (GPU)" : "Make the transition")));
   };
 
   const submit = async () => {
@@ -1465,11 +1465,11 @@ routes.transitions = async (main, _parts, params) => {
     jobBox.append(h("div", { class: "panel" },
       h("div", { class: "panel-head" }, h("h2", {}, "Result"), h("a", { class: "btn sm", href: "#/results?path=" + encodeURIComponent(r.path) }, "Open in Results")),
       h("img", { src: fileUrl(base + "/transition.gif"), style: { imageRendering: "pixelated", maxWidth: "100%" }, alt: "The animation" }),
-      h("div", { class: "row", style: { marginTop: "10px" } },
+      h("div", { class: "row mt-3" },
         h("a", { class: "btn sm", href: fileUrl(base + "/transition.png"), download: "transition.png" }, "Sprite sheet (PNG)"),
         h("a", { class: "btn sm", href: fileUrl(base + "/transition.json"), download: "transition.json" }, "Sheet data (JSON)"),
         h("a", { class: "btn sm", href: fileUrl(base + "/transition.gif"), download: "transition.gif" }, "GIF")),
-      h("div", { class: "sprite-row", style: { marginTop: "10px" } }, r.variants.map((v) => tile(v, {})))));
+      h("div", { class: "sprite-row mt-3" }, r.variants.map((v) => tile(v, {})))));
   };
 
   await loadPicks();
@@ -1501,7 +1501,7 @@ routes.results = async (main, _parts, params) => {
   const SORTS = { created: "Created", mtime: "Last edited", name: "Name" };
   let sortKey = "created", sortDesc = true;
   try {
-    const saved = JSON.parse(localStorage.getItem("results.sort") || "{}");
+    const saved = store.get("results.sort", JSON.parse(localStorage.getItem("results.sort") || "{}"));
     if (SORTS[saved.key]) { sortKey = saved.key; sortDesc = saved.desc !== false; }
   } catch { /* light per-viewer convenience only */ }
   const sortItems = (list) => {
@@ -1536,7 +1536,7 @@ routes.results = async (main, _parts, params) => {
       bin = await api("/results/bin"); items = await api("/results"); drawList(); drawView();
     };
     const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); } };
-    const box = h("div", { class: "modal-box dialog-box", role: "dialog", "aria-modal": "true", style: { maxWidth: "640px", width: "100%" } });
+    const box = h("div", { class: "modal-box dialog-box modal-md", role: "dialog", "aria-modal": "true" });
     layer.append(box);
     layer.addEventListener("click", (e) => { if (e.target === layer) close(); });
     document.addEventListener("keydown", onKey, true);
@@ -1554,7 +1554,7 @@ routes.results = async (main, _parts, params) => {
             h("div", { class: "muted small" }, `deleted ${fmtTime(it.deleted)}, ${(it.bytes / 1048576).toFixed(1)} MB`)),
           h("button", { class: "btn sm", disabled: !it.restorable, title: it.restorable ? "Put it back in the results" : "A result with this name exists again",
             onclick: async () => { const r = await attempt(() => api("/results/bin/restore", { body: { ids: [it.id] } })); if (r) { toast(r.restored.length ? "Put back: " + r.restored.join(", ") : "Nothing put back", !r.restored.length); draw(); } } }, "Put back"),
-          h("button", { class: "btn sm ghost danger", title: "Erase it for good",
+          h("button", { class: "btn ghost danger sm", title: "Erase it for good",
             onclick: async () => { if (await askConfirm(`Erase ${it.name} for good?`, { danger: true, ok: "Erase", title: "Erase from the bin" })) { if (await attempt(() => api("/results/bin/empty", { body: { ids: [it.id] } }))) draw(); } } }, "Erase")));
       }
       box.append(list, h("div", { class: "row", style: { marginTop: "16px", justifyContent: "flex-end" } }, h("button", { class: "btn primary", onclick: close }, "Close")));
@@ -1568,21 +1568,21 @@ routes.results = async (main, _parts, params) => {
       nEmpty ? h("button", { class: "btn sm", title: "Results with nothing rendered in them (every sprite failed, or a stopped job)",
         onclick: () => removeResults({ empty: true }, `the ${nEmpty} empty result${nEmpty === 1 ? "" : "s"}`) }, `Delete empty (${nEmpty})`) : null,
       bin.count ? h("span", { class: "muted small" }, `In the bin: ${bin.count} (${(bin.bytes / 1048576).toFixed(1)} MB)`) : null,
-      bin.count ? h("button", { class: "btn sm ghost", onclick: viewBin }, "View bin") : null,
-      bin.count ? h("button", { class: "btn sm ghost", onclick: async () => {
+      bin.count ? h("button", { class: "btn ghost sm", onclick: viewBin }, "View bin") : null,
+      bin.count ? h("button", { class: "btn ghost sm", onclick: async () => {
         const r = await attempt(() => api("/results/bin/restore", { body: { count: 1 } }));
         if (!r) return;
         toast(r.restored.length ? "Put back: " + r.restored.join(", ") : "Nothing to put back (a folder with that name exists again)", !r.restored.length);
         bin = r.bin; items = await api("/results"); drawList(); drawView();
       } }, "Undo last delete") : null,
-      bin.count ? h("button", { class: "btn sm ghost danger", onclick: async () => {
+      bin.count ? h("button", { class: "btn ghost danger sm", onclick: async () => {
         if (!(await askConfirm(`Erase the ${bin.count} deleted result(s) for good?`, { danger: true, ok: "Erase", title: "Empty the bin" }))) return;
         const r = await attempt(() => api("/results/bin/empty", { body: {} }));
         if (r) { bin = r; toast("Bin emptied"); drawList(); }
       } }, "Empty bin") : null);
   };
 
-  const saveSort = () => { try { localStorage.setItem("results.sort", JSON.stringify({ key: sortKey, desc: sortDesc })); } catch { /* ignored */ } };
+  const saveSort = () => store.set("results.sort", { key: sortKey, desc: sortDesc });
   const dirLabel = () => (sortKey === "name" ? (sortDesc ? "A→Z" : "Z→A") : (sortDesc ? "Newest" : "Oldest"));
   const drawList = () => {
     listPanel.innerHTML = "";
@@ -1591,7 +1591,7 @@ routes.results = async (main, _parts, params) => {
         h("span", { class: "small muted" }, "Sort by"),
         h("select", { "aria-label": "Sort the results by", onchange: (e) => { sortKey = e.target.value; saveSort(); drawItems(); } },
           Object.entries(SORTS).map(([k, label]) => h("option", { value: k, selected: k === sortKey }, label))),
-        h("button", { class: "btn sm ghost", type: "button", id: "results-sort-dir", onclick: () => { sortDesc = !sortDesc; saveSort(); drawItems(); } }, dirLabel())),
+        h("button", { class: "btn ghost sm", type: "button", id: "results-sort-dir", onclick: () => { sortDesc = !sortDesc; saveSort(); drawItems(); } }, dirLabel())),
       h("div", { style: { margin: "10px 0" } }, seg([{ id: "all", label: "All" }, { id: "single", label: "Runs" }, { id: "batch", label: "Batches" }, { id: "matrix", label: "LoRA tests" }],
         typeFilter, (v) => { typeFilter = v; drawItems(); })));
     const box = h("div", { class: "list" });
@@ -1615,7 +1615,7 @@ routes.results = async (main, _parts, params) => {
               " ", i.type === "matrix" ? `${i.count} subjects` : i.type === "batch" ? `${i.count} of ${i.planned || i.tried} sprites` : `${i.count} variants`),
             h("div", { class: "s muted", title: "Editing or deleting a sprite changes the last edited date, never the created one" }, dates(i)),
             ownerBadge(i) || i.access === "write" ? h("div", { class: "row", style: { gap: "6px", marginTop: "3px" } }, ownerBadge(i),
-              i.access === "write" ? h("button", { class: "btn sm ghost", type: "button", style: { padding: "0 6px", minHeight: "20px" },
+              i.access === "write" ? h("button", { class: "btn ghost sm", type: "button", style: { padding: "0 6px", minHeight: "20px" },
                 onclick: (e) => { e.stopPropagation(); shareDialog("result", i.path.split("/").pop(), i.title, async () => { items = await api("/results"); drawItems(); }); } }, "Share") : null) : null)));
       }
     };
@@ -1635,7 +1635,7 @@ routes.results = async (main, _parts, params) => {
     try { d = await api(detailUrl); } catch (e) { view.append(h("div", { class: "note bad" }, e.message)); return; }
     const body = h("div", {});
     const item = items.find((i) => i.path === d.path) || {};
-    const renameBtn = (path) => item.busy || item.path !== path || item.access === "read" ? null : h("button", { class: "btn sm ghost",
+    const renameBtn = (path) => item.busy || item.path !== path || item.access === "read" ? null : h("button", { class: "btn ghost sm",
       title: item.type === "single" ? "Give this result another name (its sprites are renamed with it) and, if you like, another folder" : "Give this result folder another name (its stars and gallery images follow)",
       onclick: async () => {
         const cur = path.split("/").pop();
@@ -1660,7 +1660,7 @@ routes.results = async (main, _parts, params) => {
         drawList();
         drawView();
       } }, "Rename");
-    const delBtn = (path, label, small) => item.busy ? null : h("span", { class: "row", style: { gap: "6px" } }, small ? null : renameBtn(path), h("button", { class: "btn sm ghost danger", title: "Move to the bin",
+    const delBtn = (path, label, small) => item.busy ? null : h("span", { class: "row", style: { gap: "6px" } }, small ? null : renameBtn(path), h("button", { class: "btn ghost danger sm", title: "Move to the bin",
       onclick: () => removeResults({ paths: [path] }, label) }, small ? "Delete" : "Delete " + (d.type === "batch" ? "batch" : d.type === "matrix" ? "test" : "result")));
     const redraw = () => { body.innerHTML = ""; drawBody(); bar.replaceWith(bar = makeBar()); };
     const makeBar = () => viewBar(redraw, [h("label", { class: "check small" }, h("input", { type: "checkbox", checked: S.view.raw, onchange: (e) => { S.view.raw = e.target.checked; saveView(); redraw(); } }), "Raw renders")]);
@@ -1696,7 +1696,7 @@ routes.results = async (main, _parts, params) => {
       if (d.type === "single") {
         body.append(h("div", { class: "panel" },
           h("div", { class: "panel-head" }, h("div", {}, h("h2", {}, d.name), h("div", { class: "small muted" }, `Created ${fmtTime(d.created || d.mtime)}, last edited ${fmtTime(d.mtime)}`)),
-            h("div", { class: "row" }, h("button", { class: "btn sm ghost", title: d.path, onclick: () => { navigator.clipboard && navigator.clipboard.writeText(d.path); toast("Folder path copied"); } }, "Copy folder path"),
+            h("div", { class: "row" }, h("button", { class: "btn ghost sm", title: d.path, onclick: () => { navigator.clipboard && navigator.clipboard.writeText(d.path); toast("Folder path copied"); } }, "Copy folder path"),
               delBtn(d.path, `the result ${d.name}`))),
           d.prompt ? h("p", { class: "small muted" }, d.prompt) : null,
           setRow(d, d.target, " ")));
@@ -1706,7 +1706,7 @@ routes.results = async (main, _parts, params) => {
         const failedSets = d.sets.filter((s) => !s.variants.length && !item.busy);
         body.append(h("div", { class: "panel" }, h("div", { class: "panel-head" }, h("h2", {}, "Batch " + d.title),
           h("div", { class: "row" }, h("span", { class: "muted small", "data-count": "1" }, `${d.sets.length - failedSets.length} sprites made, ${pickedCount} picked` + (failedSets.length ? `, ${failedSets.length} failed` : "")),
-            failedSets.length && failedSets.length < d.sets.length ? h("button", { class: "btn sm ghost", onclick: () => removeResults({ paths: failedSets.map((s) => s.path) }, `the ${failedSets.length} failed sprite(s) of this batch`) }, "Delete failed") : null,
+            failedSets.length && failedSets.length < d.sets.length ? h("button", { class: "btn ghost sm", onclick: () => removeResults({ paths: failedSets.map((s) => s.path) }, `the ${failedSets.length} failed sprite(s) of this batch`) }, "Delete failed") : null,
             delBtn(d.path, `the whole batch ${d.title}`))),
           d.sheets.length ? h("div", { class: "row small" }, "Sheets: ", d.sheets.map((sh) => h("a", { href: "#", onclick: (e) => { e.preventDefault(); openSprite(sh); } }, base(sh)))) : null));
         for (const cls of classes) {
@@ -1801,7 +1801,7 @@ async function picksToModel(from) {  // from: {gallery: [ids]} to use gallery im
   const f = { mode: models.length ? "existing" : "new", model: (models[0] || {}).id || "", label: "", trigger: "", group: "", kind: "", unpick: false };
   let detail = null;
   const layer = h("div", { class: "modal dialog-layer" });
-  const box = h("div", { class: "modal-box dialog-box", role: "dialog", "aria-modal": "true", style: { maxWidth: "520px", width: "100%" } });
+  const box = h("div", { class: "modal-box dialog-box modal-sm", role: "dialog", "aria-modal": "true" });
   layer.append(box);
   const close = () => { layer.remove(); document.removeEventListener("keydown", onKey, true); };
   const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); } };
@@ -1818,7 +1818,7 @@ async function picksToModel(from) {  // from: {gallery: [ids]} to use gallery im
     const opt = (v, l, cur) => h("option", { value: v, selected: v === cur }, l);
     box.append(h("h2", {}, from ? "Train on gallery sprites" : "Train on picks"),
       h("p", { class: "dialog-text" }, `${n === 1 ? (from ? "The selected sprite is" : "The starred sprite is") : `The ${n} ${from ? "selected" : "starred"} sprites are`} copied (the originals stay ${from ? "in the gallery" : "in Results"}) into a model's sprites, named after their pick name. Then train that model on the Train page.`),
-      h("div", { class: "field", style: { marginTop: "14px" } }, seg([{ id: "existing", label: "Existing model" }, { id: "new", label: "New model" }].filter((o) => o.id === "new" || models.length), f.mode,
+      h("div", { class: "field mt-4" }, seg([{ id: "existing", label: "Existing model" }, { id: "new", label: "New model" }].filter((o) => o.id === "new" || models.length), f.mode,
         async (v) => { f.mode = v; await loadDetail(); draw(); })),
       f.mode === "existing"
         ? h("div", { class: "field" }, h("label", {}, "Model"), h("select", { onchange: async (e) => { f.model = e.target.value; await busyWhile(box, loadDetail); draw(); } }, models.map((x) => opt(x.id, x.label || x.id, f.model))))
@@ -1829,7 +1829,7 @@ async function picksToModel(from) {  // from: {gallery: [ids]} to use gallery im
         h("div", { class: "field" }, h("label", {}, "Group"), h("select", { onchange: (e) => { f.group = e.target.value; } }, opt("", "Automatic (by file name)", f.group), detail.groups.map((g) => opt(g.id, g.label, f.group)))),
         detail.kinds.length ? h("div", { class: "field" }, h("label", {}, "Kind"), h("select", { onchange: (e) => { f.kind = e.target.value; } }, opt("", "Automatic (by file name)", f.kind), detail.kinds.map((k) => opt(k.id, k.label, f.kind)))) : null) : null,
       from ? null : h("label", { class: "row", style: { gap: "8px", margin: "10px 0" } }, h("input", { type: "checkbox", checked: f.unpick, onchange: (e) => { f.unpick = e.target.checked; } }), h("span", { class: "small" }, "Remove the stars afterwards")),
-      h("div", { class: "row", style: { marginTop: "18px", justifyContent: "flex-end" } },
+      h("div", { class: "row end mt-5" },
         h("button", { class: "btn ghost", onclick: close }, "Cancel"),
         h("button", { class: "btn primary", onclick: async () => {
           const body = { group: f.group || null, kind: f.kind || null, unpick: !from && f.unpick };
@@ -1891,7 +1891,7 @@ routes.train = async (main, parts) => {
   const cat = models.some((m) => m.id === want) ? want : models[0].id;
   store.set("trainCat", cat);
   main.append(head("Train", "Teach a model's LoRA the look of its sprites. Build the training set, train, then choose the best checkpoint from its previews. What a model learns (its groups, kinds, words and sprites) is set in Models."));
-  main.append(h("div", { class: "chips", style: { marginBottom: "16px" } }, models.map((m) => h("button", { type: "button", class: "chip" + (m.id === cat ? " on" : ""),
+  main.append(h("div", { class: "chips mb-4" }, models.map((m) => h("button", { type: "button", class: "chip" + (m.id === cat ? " on" : ""),
     onclick: () => { location.hash = "#/train/" + m.id; } }, m.label))));
   const box = h("div", { class: "stack" });
   main.append(box);
@@ -1952,22 +1952,22 @@ routes.train = async (main, parts) => {
     // 0. which base model
     const s0 = h("div", { class: "panel" },
       h("div", { class: "row between" },
-        h("div", {}, h("h2", { style: { marginBottom: "4px" } }, "Base model"),
+        h("div", {}, h("h2", { class: "mb-1" }, "Base model"),
           h("p", { class: "small muted", style: { margin: 0, maxWidth: "80ch" } }, (xl
             ? `${base.label} renders at ${base.res} px: twice as many render pixels per sprite pixel as SD 1.5, so finer detail and cleaner pixels, but several times slower to train and to render.`
             : `${base.label} renders at ${base.res} px: quick to train and to render.`) + " Its LoRA is " + info.name + ". ",
             h("a", { href: "#/bases" }, "Base models"))),
         seg(((S.catalog && S.catalog.bases) || [{ id: "sd15", label: "SD 1.5" }, { id: "sdxl", label: "SDXL" }]).map((b) => ({ id: b.id, label: b.label })), opts.model, (v) => { opts.model = v; keep(); redraw(); })),
-      xl && S.catalog.gpu_mb && S.catalog.gpu_mb < 12000 ? h("div", { class: "note warn", style: { marginTop: "12px" } },
+      xl && S.catalog.gpu_mb && S.catalog.gpu_mb < 12000 ? h("div", { class: "note warn mt-3" },
         `This card has ${(S.catalog.gpu_mb / 1024).toFixed(0)} GB: SDXL only fits with its weights kept in half precision (done automatically), with almost nothing to spare, `
         + "so close anything else using the GPU first. On GTX 10 cards (no fast half precision) expect many hours; SD 1.5 is the practical choice on such a card.") : null,
       !info.base_ready ? (() => {
         const dl = info.jobs.find((j) => j.kind === "setup");
         if (dl && ["running", "queued"].includes(dl.status)) {
-          return h("div", { class: "note", style: { marginTop: "12px" } }, `Downloading the ${base.label} model (a few minutes to an hour depending on the connection). `,
+          return h("div", { class: "note mt-3" }, `Downloading the ${base.label} model (a few minutes to an hour depending on the connection). `,
             h("a", { href: "#/jobs/" + dl.id }, "Follow it"), `. Training with ${base.label} is possible once it is done.`);
         }
-        return h("div", { class: "note warn", style: { marginTop: "12px" } },
+        return h("div", { class: "note warn mt-3" },
           dl && dl.status === "failed" ? [`The ${base.label} download failed: `, h("a", { href: "#/jobs/" + dl.id }, "see why"), ". "] : `The ${base.label} model is not in ComfyUI yet. `,
           base.downloadable ? h("button", { class: "btn sm", onclick: async () => { if (await attempt(() => api(`/bases/${base.id}/download`, { body: {} }), `Downloading ${base.label}`)) schedule(1500); } }, "Download it")
             : h("a", { class: "btn sm", href: "#/bases" }, "Base models"));
@@ -1987,11 +1987,11 @@ routes.train = async (main, parts) => {
         h("button", { class: "btn" + (ds.exists ? "" : " primary"), style: { alignSelf: "flex-end" }, disabled: !!running,
           onclick: async () => { const j = await attempt(() => api(`/train/${cat}/dataset`, { body: opts }), "Building the training set"); if (j) schedule(800); } },
           ds.exists ? "Build again" : "Build the training set")),
-      h("div", { class: "hint", style: { marginTop: "6px" } }, "Repeats: how often each image is seen per epoch. Aim for about 300 steps per epoch."));
+      h("div", { class: "hint mt-2" }, "Repeats: how often each image is seen per epoch. Aim for about 300 steps per epoch."));
     if (ds.exists) {
-      s1.append(h("div", { style: { marginTop: "14px" } }, h("img", { src: fileUrl(ds.sheet), class: "px", alt: "every training image", title: "Open full size",
+      s1.append(h("div", { class: "mt-4" }, h("img", { src: fileUrl(ds.sheet), class: "px", alt: "every training image", title: "Open full size",
         style: { maxWidth: "100%", maxHeight: "220px", borderRadius: "6px", cursor: "zoom-in" }, onclick: () => openSprite(ds.sheet, "Training set") })));
-      s1.append(h("button", { class: "btn sm ghost", style: { marginTop: "8px" }, onclick: () => { showCaptions = !showCaptions; redraw(); } }, showCaptions ? "Hide the captions" : `Review the ${ds.count} captions`));
+      s1.append(h("button", { class: "btn ghost sm mt-2", onclick: () => { showCaptions = !showCaptions; redraw(); } }, showCaptions ? "Hide the captions" : `Review the ${ds.count} captions`));
       if (showCaptions) {
         const tbody = h("tbody");
         const drawRows = () => {
@@ -2003,10 +2003,10 @@ routes.train = async (main, parts) => {
             } }, "Save");
             ta.addEventListener("input", () => { saveBtn.disabled = ta.value === r.caption; });
             tbody.append(h("tr", {}, h("td", { style: { width: "84px" } }, h("img", { class: "px", src: fileUrl(r.image), alt: r.id, style: { width: "72px", height: "72px", borderRadius: "4px" } })),
-              h("td", { class: "caption-cell" }, h("div", { class: "mono small", style: { marginBottom: "4px" } }, r.id), ta), h("td", { style: { width: "70px" } }, saveBtn)));
+              h("td", { class: "caption-cell" }, h("div", { class: "mono small mb-1" }, r.id), ta), h("td", { style: { width: "70px" } }, saveBtn)));
           }
         };
-        s1.append(h("div", { style: { marginTop: "10px" } },
+        s1.append(h("div", { class: "mt-3" },
           h("input", { type: "text", placeholder: "Filter captions", value: captionFilter, oninput: (e) => { captionFilter = e.target.value; drawRows(); }, style: { maxWidth: "300px", marginBottom: "8px" } }),
           h("p", { class: "hint" }, "Edits are lost when the training set is built again. Every caption starts with the trigger word " + c.trigger + "."),
           h("table", {}, tbody)));
@@ -2019,7 +2019,7 @@ routes.train = async (main, parts) => {
     if (!draw.checks) draw.checks = {};
     const showCheck = (r) => {
       if (!r || !r.problems || !s1.isConnected) return;
-      s1.append(h("div", { class: "note bad", style: { marginTop: "12px" } },
+      s1.append(h("div", { class: "note bad mt-3" },
         `The model's check found ${r.problems} problem${r.problems === 1 ? "" : "s"} that would hold back this training: `,
         r.findings.filter((f) => f.level === "problem").map((f) => f.topic).join(", "), ". ",
         h("a", { href: `#/models/${cat}/check` }, "See the check")));
@@ -2039,7 +2039,7 @@ routes.train = async (main, parts) => {
       live.train = { id: trainJob.id, el: holder };
       s2.append(holder);
     } else {
-      if (trainJob && trainJob.status === "failed" && trainJob.error) s2.append(h("div", { class: "note bad", style: { marginBottom: "12px" } }, trainJob.error));
+      if (trainJob && trainJob.status === "failed" && trainJob.error) s2.append(h("div", { class: "note bad mb-3" }, trainJob.error));
       if (trainJob) s2.append(h("p", { class: "small" }, "Last run: ", statusLabel(trainJob), h("span", { class: "muted" }, " ", fmtTime(trainJob.ended), trainJob.started && trainJob.ended ? `, ${fmtDur(trainJob.ended - trainJob.started)}` : ""),
         " ", h("a", { href: "#/jobs/" + trainJob.id }, "log")));
       s2.append(h("div", { class: "inline-fields" },
@@ -2051,7 +2051,7 @@ routes.train = async (main, parts) => {
             [["auto", "Automatic"], ["no", "Full (fp32)"], ["fp16", "Half (fp16)"], ["bf16", "Half (bf16, RTX 30 and newer)"]]
               .map(([v, l]) => h("option", { value: v, selected: (opts.precision || "auto") === v }, l))),
           h("div", { class: "hint" }, "Automatic: bf16 on RTX 30 and newer, fp16 on RTX 20, full on older cards"))));
-      s2.append(h("div", { class: "note", style: { marginTop: "14px" } }, (S.catalog.gpu_mb && S.catalog.gpu_mb >= 15000)
+      s2.append(h("div", { class: "note mt-4" }, (S.catalog.gpu_mb && S.catalog.gpu_mb >= 15000)
         ? "This card has room for both: ComfyUI keeps running during training (Settings can change it). Jobs already in the queue run first."
         : "Training needs the whole GPU: the app stops ComfyUI for the run and starts it again at the end. Jobs already in the queue run first."));
       if (smallCard) {
@@ -2060,7 +2060,7 @@ routes.train = async (main, parts) => {
           "Render previews when training ends (a few per checkpoint, about 2 minutes each on a GTX 1080)"));
         s2.append(h("div", { class: "hint" }, "This card cannot render them during training, so the app does it afterwards through ComfyUI."));
       }
-      s2.append(h("div", { style: { marginTop: "14px" } }, h("button", { class: "btn primary", disabled: !ds.exists || !!running || !info.base_ready,
+      s2.append(h("div", { class: "mt-4" }, h("button", { class: "btn primary", disabled: !ds.exists || !!running || !info.base_ready,
         onclick: async () => { const j = await attempt(() => api(`/train/${cat}/start`, { body: Object.assign({}, opts, { previews_after: !!smallCard && opts.previews_after !== false }) }), "Training queued"); if (j) schedule(1500); } },
         ds.exists ? `Train ${info.name}` : "Build the training set first")));
     }
@@ -2086,7 +2086,7 @@ routes.train = async (main, parts) => {
           const k = ckptFor(e);
           return h("th", {}, h("div", {}, "Epoch " + e), k ? h("div", { class: "row", style: { justifyContent: "center", marginTop: "4px", gap: "4px" } },
             used === k.name ? h("span", { class: "tag ok", title: `Installed as ${info.name}.safetensors` }, "in use")
-              : h("button", { class: "btn sm primary", title: `Install as ${info.name}.safetensors, the one the generator uses`, onclick: () => install(k.path, info.name) }, "Use"),
+              : h("button", { class: "btn primary sm", title: `Install as ${info.name}.safetensors, the one the generator uses`, onclick: () => install(k.path, info.name) }, "Use"),
             h("button", { class: "btn sm", title: "Install under its own name, to compare", onclick: () => install(k.path, `${c.trigger}_e${e}${base.suffix}`) }, "Add")) : null);
         }))),
         h("tbody", {}, Object.keys(grid).sort().map((pi) => h("tr", {},
@@ -2099,11 +2099,11 @@ routes.train = async (main, parts) => {
       const addName = (k) => `${c.trigger}_e${epochOf(k)}${base.suffix}`;
       const oldAddName = (k) => `${c.trigger}_${k.epoch === null ? "final" : "e" + k.epoch}${base.suffix}`;
       const isAdded = (k) => info.installed.some((i) => i.name === addName(k) + ".safetensors" || i.name === oldAddName(k) + ".safetensors");
-      s3.append(keepOpen("train-files", h("details", { style: { marginTop: "12px" } }, h("summary", { class: "label", style: { cursor: "pointer" } }, `All ${info.checkpoints.length} checkpoint files`),
+      s3.append(keepOpen("train-files", h("details", { class: "mt-3" }, h("summary", { class: "label", style: { cursor: "pointer" } }, `All ${info.checkpoints.length} checkpoint files`),
         h("p", { class: "small muted" }, "Use installs a checkpoint as the LoRA the generator uses. Add installs it under its own name, to compare it with the others on Compare LoRAs."),
         h("table", {}, h("tbody", {}, info.checkpoints.map((k) => h("tr", {}, h("td", { class: "mono small" }, k.name), h("td", { class: "small" }, k.epoch === null ? `epoch ${epochOf(k)} (last)` : `epoch ${k.epoch}`), h("td", { class: "muted small" }, fmtMB(k.size)), h("td", { class: "muted small" }, fmtTime(k.mtime)),
           h("td", {}, h("div", { class: "row", style: { gap: "4px", justifyContent: "flex-end" } },
-            used === k.name ? h("span", { class: "tag ok" }, "in use") : h("button", { class: "btn sm primary", title: `Install as ${info.name}.safetensors, the one the generator uses`, onclick: () => install(k.path, info.name) }, "Use"),
+            used === k.name ? h("span", { class: "tag ok" }, "in use") : h("button", { class: "btn primary sm", title: `Install as ${info.name}.safetensors, the one the generator uses`, onclick: () => install(k.path, info.name) }, "Use"),
             isAdded(k) ? h("span", { class: "tag", title: `Installed as ${addName(k)}.safetensors` }, "added")
               : h("button", { class: "btn sm", title: "Install under its own name, to compare", onclick: () => install(k.path, addName(k)) }, "Add"))))))))));
     }
@@ -2118,9 +2118,9 @@ routes.train = async (main, parts) => {
     if (pvJob && ["running", "queued"].includes(pvJob.status)) {
       const paint = (j) => {
         const p = j.progress || {};
-        el.replaceChildren(h("div", { class: "row between", style: { marginBottom: "8px" } }, h("span", {}, statusLabel(j), h("span", { class: "muted small" }, "  Rendering previews: ", p.text || "")),
-          h("div", { class: "row" }, h("a", { class: "btn sm ghost", href: "#/jobs/" + j.id }, "Log"),
-            h("button", { class: "btn sm danger", onclick: () => attempt(() => api(`/jobs/${j.id}/cancel`, { body: {} }), "Previews cancelled") }, "Cancel"))),
+        el.replaceChildren(h("div", { class: "row between mb-2" }, h("span", {}, statusLabel(j), h("span", { class: "muted small" }, "  Rendering previews: ", p.text || "")),
+          h("div", { class: "row" }, h("a", { class: "btn ghost sm", href: "#/jobs/" + j.id }, "Log"),
+            h("button", { class: "btn danger sm", onclick: () => attempt(() => api(`/jobs/${j.id}/cancel`, { body: {} }), "Previews cancelled") }, "Cancel"))),
         progressBar(j),
         h("div", { class: "hint" }, "Each one appears in the grid below when it is done; a cancelled run keeps what is finished."));
       };
@@ -2130,7 +2130,7 @@ routes.train = async (main, parts) => {
     }
     const by = info.previews_by_epoch || {};
     const eps = Object.keys(by).map(Number).sort((a, b) => a - b);
-    if (pvJob && pvJob.status === "failed" && pvJob.error) el.append(h("div", { class: "note bad", style: { marginBottom: "10px" } }, pvJob.error, " ", h("a", { href: "#/jobs/" + pvJob.id }, "log")));
+    if (pvJob && pvJob.status === "failed" && pvJob.error) el.append(h("div", { class: "note bad mb-3" }, pvJob.error, " ", h("a", { href: "#/jobs/" + pvJob.id }, "log")));
     if (!eps.length) {
       el.append(h("span", { class: "small" }, "Every checkpoint has its previews."));
       return el;
@@ -2149,7 +2149,7 @@ routes.train = async (main, parts) => {
       const j = await attempt(() => api(`/train/${cat}/previews`, { body: { model: opts.model, epochs: picked() } }), "Rendering previews");
       if (j) schedule(1500);
     };
-    el.append(h("div", { class: "small", style: { marginBottom: "8px" } }, smallCard
+    el.append(h("div", { class: "small mb-2" }, smallCard
       ? "SDXL on this card is not rendered during training. Render a few previews per checkpoint here, then pick one."
       : "Some checkpoints have no previews (a stopped run, or ones added later). They can be rendered here, through ComfyUI."),
       h("div", { class: "row", style: { flexWrap: "wrap", gap: "14px", marginBottom: "10px" } }, h("span", { class: "label" }, "Checkpoints"),
@@ -2193,13 +2193,13 @@ function trainEstimate(baseId, xl, steps) {
 function trainProgress(j) {
   const p = j.progress || {};
   const el = h("div", {});
-  el.append(h("div", { class: "row between", style: { marginBottom: "8px" } }, h("span", {}, statusLabel(j), h("span", { class: "muted small" }, "  ", p.text || "")),
-    h("div", { class: "row" }, h("a", { class: "btn sm ghost", href: "#/jobs/" + j.id }, "Log"),
-      h("button", { class: "btn sm danger", onclick: () => attempt(() => api(`/jobs/${j.id}/cancel`, { body: {} }), "Training cancelled") }, "Cancel"))));
+  el.append(h("div", { class: "row between mb-2" }, h("span", {}, statusLabel(j), h("span", { class: "muted small" }, "  ", p.text || "")),
+    h("div", { class: "row" }, h("a", { class: "btn ghost sm", href: "#/jobs/" + j.id }, "Log"),
+      h("button", { class: "btn danger sm", onclick: () => attempt(() => api(`/jobs/${j.id}/cancel`, { body: {} }), "Training cancelled") }, "Cancel"))));
   el.append(progressBar(j));
   if (p.loss && p.loss.length > 2) {
     const last = p.loss[p.loss.length - 1][1];
-    el.append(h("div", { class: "stats", style: { marginTop: "14px" } },
+    el.append(h("div", { class: "stats mt-4" },
       h("div", { class: "stat" }, h("b", {}, last.toFixed(4)), h("span", {}, "average loss")),
       h("div", { class: "stat" }, h("b", {}, p.elapsed || ""), h("span", {}, "elapsed"))));
     el.append(lossChart(p.loss));
@@ -2217,7 +2217,7 @@ function lossChart(points) {
   const d = points.map((p, i) => (i ? "L" : "M") + sx(p[0]).toFixed(1) + " " + sy(p[1]).toFixed(1)).join(" ");
   const svg = `<svg class="loss" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Loss over the training steps">
     <path d="${d}" fill="none" stroke="#62c3da" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
-  return h("div", { html: svg, style: { background: "#1b2131", borderRadius: "6px", border: "1px solid var(--line-soft)" } });
+  return h("div", { html: svg, style: { background: "var(--surface-deep)", borderRadius: "6px", border: "1px solid var(--line-soft)" } });
 }
 
 // ---------------------------------------------------------------- Batch
@@ -2255,45 +2255,45 @@ routes.batch = async (main) => {
         h("div", { class: "chips" }, visibleModels().map((x) => h("button", { type: "button", class: "chip" + (x.id === b.model ? " on" : ""),
           onclick: () => { b.model = x.id; b.groups = []; b.kinds = []; b.lora = ""; keep(); draw(); } }, x.label)))),
       loraNote(m, b.lora),
-      h("div", { class: "field", style: { marginTop: "14px" } }, h("span", { class: "label" }, "What to make"),
+      h("div", { class: "field mt-4" }, h("span", { class: "label" }, "What to make"),
         seg([{ id: "remaster", label: "Remaster every sprite" }, { id: "invent", label: "Invent new sprites" }], b.mode, (v) => { b.mode = v; keep(); draw(); }),
         h("div", { class: "hint" }, b.mode === "invent"
           ? "New designs from the description alone (no starting sprite), for each selected group and each kind it has sprites of (or the kinds selected). Expect more misses than remasters: render a few more and keep the best."
           : "Each sprite redone from itself: same shape, the LoRA's detail and the group's colours.")),
-      b.mode === "invent" ? h("div", { class: "inline-fields", style: { marginTop: "14px" } },
+      b.mode === "invent" ? h("div", { class: "inline-fields mt-4" },
         h("div", { class: "field" }, h("label", { for: "b-inv" }, "New sprites per group and kind"),
           h("input", { id: "b-inv", type: "number", min: 1, max: 50, value: b.invent, oninput: (e) => { b.invent = e.target.value; keep(); } }))) : null,
-      b.mode === "invent" ? h("div", { class: "field", style: { marginTop: "14px" } }, h("label", { for: "b-ideas" }, "Ideas (optional, one per line)"),
+      b.mode === "invent" ? h("div", { class: "field mt-4" }, h("label", { for: "b-ideas" }, "Ideas (optional, one per line)"),
         h("textarea", { id: "b-ideas", rows: 4, placeholder: "wide crescent body\nlong handle, twin side pods\nround shell, six legs", oninput: (e) => { b.ideas = e.target.value; keep(); } }, b.ideas),
         h("div", { class: "hint" }, "What each new sprite is or looks like, used in turn (new sprite 1 takes line 1...). Empty: the group's and kind's words only, a random design in their style.")) : null,
-      h("div", { class: "field", style: { marginTop: "14px" } }, h("span", { class: "label" }, "Groups"), chipSet(m.groups, "groups"),
+      h("div", { class: "field mt-4" }, h("span", { class: "label" }, "Groups"), chipSet(m.groups, "groups"),
         h("div", { class: "hint" }, "None selected: all of them.")),
       m.kinds.length ? h("div", { class: "field" }, h("span", { class: "label" }, "Kinds"), chipSet(m.kinds, "kinds"),
         h("div", { class: "hint" }, "None selected: all of them.")) : null,
       h("div", { class: "field" }, h("label", { for: "b-tag" }, "Batch name"),
         h("input", { id: "b-tag", type: "text", value: b.tag, placeholder: "model, LoRA and date", oninput: (e) => { b.tag = e.target.value; keep(); } }),
         h("div", { class: "hint" }, "Same name as an earlier batch: it continues that one.")),
-      h("div", { class: "inline-fields", style: { marginTop: "14px" } },
+      h("div", { class: "inline-fields mt-4" },
         h("div", { class: "field" }, h("label", { for: "b-n" }, "Variants each"), h("input", { id: "b-n", type: "number", min: 1, max: 8, value: b.count, oninput: (e) => { b.count = e.target.value; keep(); } })),
         b.mode === "invent" ? null : h("div", { class: "field" }, h("label", { for: "b-d" }, "Distance"), h("input", { id: "b-d", type: "number", min: 0.3, max: 0.95, step: 0.05, value: b.denoise, placeholder: "per kind", oninput: (e) => { b.denoise = e.target.value; keep(); } }))),
-      h("div", { class: "field", style: { marginTop: "14px" } }, h("label", { for: "b-fill" }, "Fill (%)"),
+      h("div", { class: "field mt-4" }, h("label", { for: "b-fill" }, "Fill (%)"),
         h("input", { id: "b-fill", type: "number", min: 0, max: 100, step: 5, value: b.fill || "", placeholder: b.mode === "invent" ? "each kind's setting" : "like the originals",
           oninput: (e) => { b.fill = e.target.value; keep(); } }),
         h("div", { class: "hint" }, b.mode === "invent" ? "How much of the canvas each new sprite's longest side takes (50 to 100). Empty: each kind's Fill (Models)."
           : "Empty: every remaster keeps its original's size. A value refits every remaster to it (their drawn size changes).")),
-      h("div", { class: "field", style: { marginTop: "14px" } }, h("label", { for: "b-size" }, "Output size (px)"),
+      h("div", { class: "field mt-4" }, h("label", { for: "b-size" }, "Output size (px)"),
         h("input", { id: "b-size", type: "number", min: 8, max: 1024, step: 8, value: b.size || "", placeholder: "Each kind's / model's size",
           oninput: (e) => { b.size = e.target.value; keep(); } }),
         h("div", { class: "hint" }, "Empty: use each kind's configured size, or the model's default. Set a multiple of 8 to force every batch output to that square size.")),
-      h("div", { class: "field", style: { marginTop: "14px" } }, h("label", { for: "b-pal" }, "Palette"),
+      h("div", { class: "field mt-4" }, h("label", { for: "b-pal" }, "Palette"),
         h("select", { id: "b-pal", onchange: (e) => { b.palette = e.target.value; keep(); } },
           h("option", { value: "", selected: !b.palette }, "Each group's own" + (m.groups.some((x) => x.palette) ? ` (${m.groups.filter((x) => x.palette).map((x) => x.label + ": " + x.palette).join(", ")})` : " (none set)")),
           h("option", { value: "none", selected: b.palette === "none" }, "No palette"),
           (S.palettes || []).map((p) => h("option", { value: p.id, selected: p.id === b.palette }, p.label + " for every sprite"))),
         h("div", { class: "hint" }, "Set a group's own palette in Models or on the Palettes page.")),
-      h("div", { class: "field", style: { marginTop: "14px" } }, h("label", { for: "b-lora" }, "LoRA"), h("select", { id: "b-lora", onchange: (e) => { b.lora = e.target.value; keep(); draw(); } }, loraOptions(m, b.lora)),
+      h("div", { class: "field mt-4" }, h("label", { for: "b-lora" }, "LoRA"), h("select", { id: "b-lora", onchange: (e) => { b.lora = e.target.value; keep(); draw(); } }, loraOptions(m, b.lora)),
         h("div", { class: "hint" }, "Default: the epoch chosen with Use on the Train page. The ones added with Add are listed too, to batch with another epoch.")),
-      h("div", { class: "row", style: { marginTop: "18px" } },
+      h("div", { class: "row mt-5" },
         h("button", { class: "btn", onclick: plan }, "Preview the list"),
         h("button", { class: "btn primary", onclick: start, disabled: !loraFor(m, b.lora).ok,
           title: loraFor(m, b.lora).ok ? "" : "No LoRA installed for this model: see the note at the top" }, "Start the batch")));
@@ -2343,10 +2343,10 @@ routes.loras = async (main) => {
       h("div", { class: "hint" }, "Add checkpoints from Train with the Add button to compare epochs.")),
     h("div", { class: "field" }, h("label", { for: "m-s" }, "Strengths"), h("input", { id: "m-s", type: "text", value: m.strengths, oninput: (e) => { m.strengths = e.target.value; keep(); } }),
       h("div", { class: "hint" }, "Separated by spaces, between 0.6 and 1.2.")),
-    h("div", { class: "inline-fields", style: { marginTop: "14px" } },
+    h("div", { class: "inline-fields mt-4" },
       h("div", { class: "field" }, h("label", { for: "m-seed" }, "Seed"), h("input", { id: "m-seed", type: "number", value: m.seed, oninput: (e) => { m.seed = e.target.value; keep(); } })),
       h("div", { class: "field" }, h("label", { for: "m-tag" }, "Name"), h("input", { id: "m-tag", type: "text", value: m.tag, placeholder: "date and time", oninput: (e) => { m.tag = e.target.value; keep(); } }))),
-    h("div", { style: { marginTop: "18px" } }, h("button", { class: "btn primary block", onclick: async () => {
+    h("div", { class: "mt-5" }, h("button", { class: "btn primary block", onclick: async () => {
       const n = m.loras.length * m.strengths.split(/[ ,]+/).filter(Boolean).length * 2 * model.groups.filter((g) => g.enabled).slice(0, 6).length * 2;
       const j = await attempt(() => api("/matrix", { body: m }), `Queued: ${n} images, about ${fmtDur(n * ((S.catalog.speed && S.catalog.speed.sec_per_image) || 15))}`);
       if (j) { side.innerHTML = ""; side.append(jobPanel(j.id, () => { location.hash = "#/results?path=" + encodeURIComponent(j.out); })); }
@@ -2396,10 +2396,10 @@ function galleryDialog(id, folders, onChange) {
       if (r) done(true);
     };
     const img = h("img", { class: "px", src: `/api/gallery/${id}/image`, alt: g.name, style: { maxWidth: "100%", maxHeight: "300px", minWidth: "128px", objectFit: "contain", background: "var(--panel)" } });
-    layer.append(h("div", { class: "modal-box dialog-box", role: "dialog", "aria-modal": "true", style: { maxWidth: "720px", width: "92vw", maxHeight: "90vh", overflow: "auto" } },
+    layer.append(h("div", { class: "modal-box dialog-box modal-md", role: "dialog", "aria-modal": "true" },
       h("h2", {}, g.name),
       h("div", { class: "row", style: { alignItems: "flex-start", gap: "18px", flexWrap: "wrap" } },
-        h("div", {}, img, h("div", { class: "small muted", style: { marginTop: "6px" } }, `${g.w} × ${g.h} px`)),
+        h("div", {}, img, h("div", { class: "small muted mt-2" }, `${g.w} × ${g.h} px`)),
         h("div", { style: { flex: "1 1 280px" } },
           h("table", {}, h("tbody", {},
             row("LoRA", g.lora ? [g.lora, li.epoch != null ? ` · epoch ${li.epoch}` : li.final ? " · last epoch" : ""] : "none recorded"),
@@ -2414,8 +2414,8 @@ function galleryDialog(id, folders, onChange) {
       h("div", { class: "row", style: { marginTop: "16px", justifyContent: "space-between", flexWrap: "wrap" } },
         h("div", { class: "row" },
           shareButton("gallery", id, g, g.name, () => done(true)),
-          h("a", { class: "btn sm ghost", href: `/api/gallery/${id}/image`, download: g.name + ".png" }, "Download"),
-          mine ? h("button", { class: "btn sm danger", type: "button", onclick: async () => {
+          h("a", { class: "btn ghost sm", href: `/api/gallery/${id}/image`, download: g.name + ".png" }, "Download"),
+          mine ? h("button", { class: "btn danger sm", type: "button", onclick: async () => {
             if (await askConfirm(`Remove ${g.name} from the gallery? The image and its recipe are erased.`, { danger: true, ok: "Remove", title: "Remove from the gallery" })) {
               const r = await attempt(() => api("/gallery/delete", { body: { ids: [id] } }), "Removed"); if (r) done(true);
             } } }, "Remove") : null),
@@ -2483,7 +2483,7 @@ routes.gallery = async (main) => {
             box.focus(); box.setSelectionRange(box.value.length, box.value.length);
           } }),
           (state.find.trim() || state.who !== "all" || state.folders.length || state.noFolder.length || state.tags.length || state.noTag.length)
-            ? h("button", { class: "btn sm ghost", type: "button", title: "Remove the search and every filter", onclick: () => {
+            ? h("button", { class: "btn ghost sm", type: "button", title: "Remove the search and every filter", onclick: () => {
               Object.assign(state, { find: "", who: "all", folders: [], noFolder: [], tags: [], noTag: [] }); keep(); draw();
             } }, "Clear all filters") : null,
           chip("All", state.who === "all", () => { state.who = "all"; keep(); draw(); }), chip("Mine", state.who === "mine", () => { state.who = "mine"; keep(); draw(); }),
@@ -2526,12 +2526,12 @@ routes.gallery = async (main) => {
                 none: "The selected sprites have no tags.", ok: "Remove" });
               if (t) { await attempt(() => api("/gallery/bulk", { body: { ids: writable, remove_tags: t } }), "Tags removed"); load(); }
             } }, "Remove tags"),
-            h("button", { class: "btn sm danger", onclick: async () => {
+            h("button", { class: "btn danger sm", onclick: async () => {
               if (await askConfirm(`Remove ${writable.length} image${writable.length === 1 ? "" : "s"} from the gallery? The images and their recipes are erased; their LoRAs are free to delete again if nothing else uses them.`, { danger: true, ok: "Remove", title: "Remove from the gallery" })) {
                 await attempt(() => api("/gallery/delete", { body: { ids: writable } }), "Removed"); sel.clear(); load();
               }
             } }, "Remove from gallery")] : null,
-          h("button", { class: "btn sm ghost", onclick: () => { sel.clear(); draw(); } }, "Clear")] : null),
+          h("button", { class: "btn ghost sm", onclick: () => { sel.clear(); draw(); } }, "Clear")] : null),
       grid);
     drawGrid();
   };
@@ -2615,13 +2615,13 @@ routes.lorafiles = async (main) => {
         h("span", { class: "small" }, `${sel.length} selected`),
         h("button", { class: "btn sm", disabled: modelsPicked.length !== 1 || !modelsPicked[0], title: "Open Compare LoRAs with these files ticked (files of one model)",
           onclick: () => { store.set("matrix", Object.assign({ strengths: "0.8 1.0", seed: 1000, tag: "" }, store.get("matrix", {}), { model: modelsPicked[0], loras: sel.map((f) => f.name) })); location.hash = "#/loras"; } }, "Compare"),
-        h("button", { class: "btn sm danger", onclick: async () => {
+        h("button", { class: "btn danger sm", onclick: async () => {
           const inUse = sel.filter((f) => f.in_use);
           const msg = `Delete ${sel.length} LoRA file(s) from ComfyUI? ${fmtMB(sel.reduce((n, f) => n + f.size, 0))} are freed. The trained checkpoints of the Train page are kept.` +
             (inUse.length ? ` ${inUse.map((f) => f.name).join(", ")} is what a model generates with: it will have no LoRA until you install another one.` : "");
           if (await askConfirm(msg, { danger: true, ok: "Delete", title: "Delete LoRA files" })) { const names = sel.map((f) => f.name); picked.clear(); act(() => api("/loras/delete", { body: { names } }), "Deleted"); }
         } }, "Delete"),
-        h("button", { class: "btn sm ghost", onclick: () => { picked.clear(); load(); } }, "Clear")] : null));
+        h("button", { class: "btn ghost sm", onclick: () => { picked.clear(); load(); } }, "Clear")] : null));
     const allBox = h("input", { type: "checkbox", "aria-label": "Select all", checked: shown.every((f) => picked.has(f.name)), onchange: (e) => { shown.forEach((f) => (e.target.checked ? picked.add(f.name) : picked.delete(f.name))); load(); } });
     body.append(h("div", { class: "panel", style: { padding: 0, overflowX: "auto" } }, h("table", { class: "lora-table" },
       h("thead", {}, h("tr", {}, h("th", {}, allBox), th("name", "Name"), th("model", "Model"), th("base", "Base"), th("epoch", "Epoch"), th("date", "Date"), th("size", "Size"),
@@ -2636,7 +2636,7 @@ routes.lorafiles = async (main) => {
         h("td", {}, h("span", { class: "muted small" }, fmtMB(f.size))),
         h("td", {}, f.results || f.gallery ? h("span", { class: "small", title: "Results rendered with it, and gallery images kept with it" }, String(f.results) + (f.gallery ? ` + ${f.gallery} in gallery` : "")) : h("span", { class: "muted" }, "0")),
         h("td", {}, h("div", { class: "row", style: { gap: "4px", justifyContent: "flex-end", flexWrap: "nowrap" } },
-          f.model && !f.in_use ? h("button", { class: "btn sm primary", title: `Install as the ${f.base} LoRA that ${f.model_label} generates with`,
+          f.model && !f.in_use ? h("button", { class: "btn primary sm", title: `Install as the ${f.base} LoRA that ${f.model_label} generates with`,
             onclick: () => act(() => api("/loras/use", { body: { name: f.name } }), "Installed as the one in use") }, "Use") : null,
           h("button", { class: "btn sm", disabled: !!f.in_use, title: f.in_use ? "The LoRA a model generates with keeps its name" : "Rename (results and gallery images follow)",
             onclick: async () => {
@@ -2644,7 +2644,7 @@ routes.lorafiles = async (main) => {
               const to = await askText("Rename the LoRA", { input: "New name", value: cur, ok: "Rename" });
               if (to && to !== cur) act(() => api("/loras/rename", { body: { name: f.name, to } }), "Renamed");
             } }, "Rename"),
-          h("button", { class: "btn sm danger", disabled: !!f.results || !!f.gallery, title: f.results || f.gallery ? "Results or gallery images still use it: delete them first" : "Delete this file",
+          h("button", { class: "btn danger sm", disabled: !!f.results || !!f.gallery, title: f.results || f.gallery ? "Results or gallery images still use it: delete them first" : "Delete this file",
             onclick: async () => {
               const msg = `Delete ${f.name} from ComfyUI? ${fmtMB(f.size)} are freed.` + (f.in_use ? ` It is what ${f.model_label} generates with: install another one afterwards.` : "");
               if (await askConfirm(msg, { danger: true, ok: "Delete", title: "Delete a LoRA file" })) { picked.delete(f.name); act(() => api("/loras/delete", { body: { names: [f.name] } }), "Deleted"); }
@@ -2682,7 +2682,7 @@ routes.models = async (main, parts) => {
   // new model
   const projects = projectsOf();
   const form = { id: "", label: "", trigger: "", from: "", groups: [], project: (S.project && S.project !== "No project" ? S.project : "") || (S.catalog.projects || [])[0] || "" };
-  const groupChips = h("div", { class: "chips", style: { marginTop: "8px" } });
+  const groupChips = h("div", { class: "chips mt-2" });
   const drawGroupChips = () => {
     groupChips.innerHTML = "";
     if (!form.from.startsWith("copy:")) return;
@@ -2700,7 +2700,7 @@ routes.models = async (main, parts) => {
         const id = e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40);
         $("#nm-id").placeholder = id || "player_units"; $("#nm-trigger").placeholder = "px" + id.replace(/_/g, "").slice(0, 22);
       } })),
-    h("div", { class: "inline-fields", style: { marginTop: "14px" } },
+    h("div", { class: "inline-fields mt-4" },
       h("div", { class: "field" }, h("label", { for: "nm-id" }, "Id (folder)"), h("input", { id: "nm-id", type: "text", placeholder: "player_units", oninput: (e) => { form.id = e.target.value; } })),
       h("div", { class: "field" }, h("label", { for: "nm-trigger" }, "Trigger word"), h("input", { id: "nm-trigger", type: "text", placeholder: "pxplayer", oninput: (e) => { form.trigger = e.target.value; } }))),
     h("div", { class: "field" }, h("label", { for: "nm-project" }, "Project"),
@@ -2711,7 +2711,7 @@ routes.models = async (main, parts) => {
         h("optgroup", { label: "A copy of a model's settings (no sprites)" }, S.catalog.models.map((m) => h("option", { value: "copy:" + m.id }, `${m.label} (${m.project || "no project"})`))),
         templates.map((t) => h("optgroup", { label: "Template: " + t.label }, t.models.map((m) => h("option", { value: `tpl:${t.id}/${m.id}` }, m.label)))))),
     groupChips,
-    h("button", { class: "btn primary", style: { marginTop: "14px" }, onclick: async () => {
+    h("button", { class: "btn primary mt-4", onclick: async () => {
       const id = form.id || $("#nm-id").placeholder;
       const body = { id, label: form.label || id, trigger: form.trigger || $("#nm-trigger").placeholder, project: form.project };
       if (form.from.startsWith("copy:")) Object.assign(body, { copy: form.from.slice(5), groups: form.groups });
@@ -2749,8 +2749,8 @@ routes.models = async (main, parts) => {
   const impPanel = h("div", { class: "panel" }, h("h2", {}, "Import a model file"),
     h("p", { class: "small muted" }, "A model exported from Sprite Studio (Settings tab → Export), here or on another machine: its groups, kinds, words and settings, without sprites."),
     h("div", { class: "field" }, h("label", {}, "Into the project"), projectSelect("__keep__", (v) => { imp.project = v === "__keep__" ? "" : v; }, { keep: "The file's own" })),
-    h("label", { class: "check small", style: { marginTop: "10px" } }, h("input", { type: "checkbox", onchange: (e) => { imp.asTemplate = e.target.checked; } }), "Also keep it as a template"),
-    h("div", { style: { marginTop: "12px" } }, fileIn));
+    h("label", { class: "check small mt-3" }, h("input", { type: "checkbox", onchange: (e) => { imp.asTemplate = e.target.checked; } }), "Also keep it as a template"),
+    h("div", { class: "mt-3" }, fileIn));
 
   main.append(h("div", { class: "proj-head" }, "Add models"), h("div", { class: "cards" }, newPanel, tplPanel, impPanel));
 
@@ -2771,7 +2771,7 @@ routes.models = async (main, parts) => {
           h("td", {}, p.name ? h("b", {}, p.name) : h("span", { class: "muted" }, "No project")),
           h("td", { class: "small" }, p.models.length ? p.models.map((id) => (S.catalog.models.find((m) => m.id === id) || { label: id }).label).join(", ") : h("span", { class: "muted" }, "none yet")),
           h("td", { class: "nowrap" }, p.name ? h("div", { class: "row", style: { flexWrap: "nowrap" } },
-            h("button", { class: "btn sm ghost", onclick: async () => {
+            h("button", { class: "btn ghost sm", onclick: async () => {
               const name = await askText(`Rename ${p.name}`, { input: "New name", value: p.name, hint: "Its models follow. An existing project's name merges the two.", ok: "Rename" });
               if (!name || name === p.name) return;
               if (await attempt(() => api("/projects/rename", { body: { old: p.name, new: name } }), "Project renamed")) {
@@ -2781,7 +2781,7 @@ routes.models = async (main, parts) => {
             } }, "Rename"),
             p.models.length ? h("select", { title: "Where its models go", onchange: (e) => { dest = e.target.value; } },
               others.map((o) => h("option", { value: o.name }, "move models to " + (o.name || "No project")))) : null,
-            h("button", { class: "btn sm ghost danger", onclick: async () => {
+            h("button", { class: "btn ghost danger sm", onclick: async () => {
               if (p.models.length && !dest) dest = (others[0] || { name: "" }).name;
               if (!(await askConfirm(`Delete the project ${p.name}?` + (p.models.length ? ` Its ${p.models.length} model(s) move to ${dest || "No project"}.` : ""), { danger: true, ok: "Delete", title: "Delete the project" }))) return;
               if (await attempt(() => api("/projects/delete", { body: { name: p.name, move_to: dest } }), "Project deleted")) {
@@ -2806,8 +2806,8 @@ async function modelEditor(main, mid, tab) {
     headEl.append(head(m.label, null, ownerBadge(d), shareButton("model", mid, d, m.label, async () => { await reload(); draw(); }),
       h("a", { class: "btn ghost", href: "#/models" }, "All models"),
       d.access === "read" ? null : h("a", { class: "btn", href: "#/train/" + mid }, "Train it"), h("a", { class: "btn", href: "#/generate?model=" + mid }, "Generate")));
-    if (d.access === "read") headEl.append(h("div", { class: "note warn", style: { marginBottom: "12px" } }, `${d.owner} shares this model with you to use: generate with it and look at its sprites. To change it, ask ${d.owner}, or make your own copy from Models → New model → A copy of a model.`));
-    headEl.append(h("div", { class: "row", style: { marginBottom: "16px" } },
+    if (d.access === "read") headEl.append(h("div", { class: "note warn mb-3" }, `${d.owner} shares this model with you to use: generate with it and look at its sprites. To change it, ask ${d.owner}, or make your own copy from Models → New model → A copy of a model.`));
+    headEl.append(h("div", { class: "row mb-4" },
       seg(tabs.map(([id, label]) => ({ id, label })), tab, (t) => { history.replaceState(null, "", `#/models/${mid}/${t}`); tab = t; draw(); }),
       d.saved ? null : h("span", { class: "tag amber" }, "built-in defaults: saved on the first change")));
   };
@@ -2817,7 +2817,7 @@ async function modelEditor(main, mid, tab) {
     if (r) { await reload(); draw(); }
     return r;
   };
-  const saveBar = () => d.access === "read" ? null : h("div", { class: "row", style: { marginTop: "16px" } },
+  const saveBar = () => d.access === "read" ? null : h("div", { class: "row mt-4" },
     h("button", { class: "btn primary", onclick: () => save() }, "Save"),
     h("button", { class: "btn ghost", onclick: async () => { await reload(); draw(); } }, "Discard changes"),
     h("span", { class: "hint" }, "Saved changes apply to the next training set you build, and to generation at once."));
@@ -2848,19 +2848,19 @@ async function modelEditor(main, mid, tab) {
         const r = await attempt(() => api(`/models/${mid}/import`, { body: {} }));
         if (r) { toast(r.imported.length ? `${r.imported.length} sprites imported` : "Nothing new to import"); await reload(); draw(); }
       } }, "Import from the source folders") : null),
-      fileIn, h("div", { class: "row", style: { marginBottom: "10px" } }, h("span", { class: "label" }, "New sprites go into the group"), intoSel,
+      fileIn, h("div", { class: "row mb-3" }, h("span", { class: "label" }, "New sprites go into the group"), intoSel,
         intoKind ? [h("span", { class: "label" }, "kind"), intoKind] : null), drop,
-      h("label", { class: "check small", style: { marginTop: "8px" } }, h("input", { type: "checkbox", checked: uploadInto.folders, onchange: (e) => { uploadInto.folders = e.target.checked; } }),
+      h("label", { class: "check small mt-2" }, h("input", { type: "checkbox", checked: uploadInto.folders, onchange: (e) => { uploadInto.folders = e.target.checked; } }),
         "Zip files: put each sub-folder's name in front of its sprites' names (icons/map/x.png becomes map_x.png)"),
-      h("details", { style: { marginTop: "12px" } }, h("summary", { class: "label", style: { cursor: "pointer" } }, "Import from a source folder of the server"),
-        h("div", { class: "inline-fields", style: { marginTop: "10px" } },
+      h("details", { class: "mt-3" }, h("summary", { class: "label", style: { cursor: "pointer" } }, "Import from a source folder of the server"),
+        h("div", { class: "inline-fields mt-3" },
           h("div", { class: "field" }, h("label", {}, "Source folder"), h("select", { onchange: (e) => { imp.root = e.target.value; } },
             Object.entries(S.catalog.sources || {}).map(([k, v]) => h("option", { value: k, selected: k === imp.root, title: v }, k)))),
           h("div", { class: "field" }, h("label", {}, "Files"), h("input", { type: "text", placeholder: "units/*_128.png", oninput: (e) => { imp.glob = e.target.value; } })),
           h("div", { class: "field" }, h("label", {}, "Name prefix"), h("input", { type: "text", placeholder: "none", oninput: (e) => { imp.prefix = e.target.value; } })),
           h("div", { class: "field" }, h("label", {}, "Into group"), h("select", { onchange: (e) => { imp.group = e.target.value; } },
             h("option", { value: "" }, "By name"), m.groups.map((g) => h("option", { value: g.id }, g.label))))),
-        h("button", { class: "btn sm", style: { marginTop: "10px" }, onclick: async () => {
+        h("button", { class: "btn sm mt-3", onclick: async () => {
           if (!imp.glob) return toast("Give the files to import, e.g. units/*_128.png", true);
           const r = await attempt(() => api(`/models/${mid}/import`, { body: imp }));
           if (r) { toast(`${r.imported.length} sprites imported`); await reload(); draw(); }
@@ -2898,19 +2898,19 @@ async function modelEditor(main, mid, tab) {
       h("button", { class: "btn sm", onclick: () => act({ words: wordsVal.trim() ? wordsVal.trim() : null }, "Words set") }, "Set words"),
       h("button", { class: "btn sm", onclick: () => act({ exclude: true }, "Left out of training") }, "Leave out"),
       h("button", { class: "btn sm", onclick: () => act({ exclude: null }, "Back in training") }, "Put back"),
-      h("button", { class: "btn sm danger", onclick: async () => {
+      h("button", { class: "btn danger sm", onclick: async () => {
         if (!(await askConfirm(`Remove ${sel.length} sprite(s) from the model? (They go to sprites/.trash.)`, { danger: true, ok: "Remove", title: "Remove sprites" }))) return;
         if (await attempt(() => api(`/models/${mid}/sprites`, { method: "DELETE", body: { names: sel } }), "Removed")) { selected.clear(); await reload(); draw(); }
       } }, "Remove"),
-      h("button", { class: "btn sm ghost", onclick: () => { selected.clear(); drawSprites(); } }, "Clear")) : null;
+      h("button", { class: "btn ghost sm", onclick: () => { selected.clear(); drawSprites(); } }, "Clear")) : null;
     body.innerHTML = "";
     body.append(add, h("div", { class: "panel" },
-      h("div", { class: "row between", style: { marginBottom: "12px" } },
+      h("div", { class: "row between mb-3" },
         h("div", { class: "chips" }, chips.map(([id, label]) => h("button", { type: "button", class: "chip" + (id === filter ? " on" : ""), onclick: () => { filter = id; drawSprites(); } }, label))),
         h("div", { class: "row" },
           h("input", { type: "text", placeholder: "Filter by name", value: search, style: { width: "180px" }, oninput: (e) => { search = e.target.value; drawSprites(); setTimeout(() => { const i = body.querySelector("input[placeholder='Filter by name']"); if (i) { i.focus(); i.setSelectionRange(search.length, search.length); } }); } }),
-          h("button", { class: "btn sm ghost", onclick: () => { shown.forEach((s) => selected.add(s.name)); drawSprites(); } }, "Select all shown"),
-          h("button", { class: "btn sm ghost", title: "Finds the sprites that are the same image under different names and keeps one of each", onclick: async () => {
+          h("button", { class: "btn ghost sm", onclick: () => { shown.forEach((s) => selected.add(s.name)); drawSprites(); } }, "Select all shown"),
+          h("button", { class: "btn ghost sm", title: "Finds the sprites that are the same image under different names and keeps one of each", onclick: async () => {
             const r = await attempt(() => api(`/models/${mid}/duplicates`, { body: {} }));
             if (!r) return;
             const extra = r.groups.reduce((n, g) => n + g.length - 1, 0);
@@ -2919,7 +2919,7 @@ async function modelEditor(main, mid, tab) {
             if (!(await askConfirm(`${extra} duplicate sprite(s) in ${r.groups.length} set(s). The first name of each set is kept, the others go to sprites/.trash.\n\n${list}`, { danger: true, ok: "Remove duplicates", title: "Remove duplicates" }))) return;
             if (await attempt(() => api(`/models/${mid}/duplicates`, { body: { remove: true } }), "Duplicates removed")) { selected.clear(); await reload(); draw(); }
           } }, "Remove duplicates"),
-          h("button", { class: "btn sm ghost", title: "Selects the sprites whose shading is brighter at the bottom than at the top", onclick: async () => {
+          h("button", { class: "btn ghost sm", title: "Selects the sprites whose shading is brighter at the bottom than at the top", onclick: async () => {
             const r = await attempt(() => api(`/models/${mid}/lighting`));
             if (!r) return;
             const below = r.filter((x) => x.top < -0.3).map((x) => x.name);
@@ -2988,7 +2988,7 @@ async function modelEditor(main, mid, tab) {
         h("button", { class: "btn sm", onclick: () => { m.kinds.push({ id: "kind" + (m.kinds.length + 1), label: "New kind", words: "", keywords: "", negative: "", size: m.size, pattern: ".", denoise: 0.7 }); dirty = true; drawGroups(); } }, "Add a kind")),
         h("p", { class: "small muted" }, "Optional second axis: a size class. Its words go into the captions too; its size sets the pixel grid of training and the size of what is generated. A model without kinds uses each sprite's own size."),
         m.kinds.length ? h("div", { class: "table-wrap" }, kt) : h("p", { class: "muted" }, "No kinds."),
-        m.kinds.some((k) => !k.tile && Number(k.size) > 200) ? h("div", { class: "hint", style: { marginTop: "8px" } }, "A sprite rarely needs more than about 200 px. Smaller sprites keep the pixel-art look, are quicker to train and are easier for the model to get right.") : null),
+        m.kinds.some((k) => !k.tile && Number(k.size) > 200) ? h("div", { class: "hint mt-2" }, "A sprite rarely needs more than about 200 px. Smaller sprites keep the pixel-art look, are quicker to train and are easier for the model to get right.") : null),
       saveBar());
   };
 
@@ -3018,7 +3018,7 @@ async function modelEditor(main, mid, tab) {
       if (!bad.length) return;
       fixBar.append(h("div", { class: "note warn", style: { display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap", marginBottom: "10px" } },
         h("span", {}, `${bad.length} prompt${bad.length === 1 ? " does" : "s do"} not start with the trigger word ${m.trigger}.`),
-        h("button", { class: "btn sm primary", onclick: async () => {
+        h("button", { class: "btn primary sm", onclick: async () => {
           const cut = (s) => (s.length > 70 ? s.slice(0, 70) + "…" : s);
           const lines = bad.map((r) => `${cut(r.text.trim())}\n  →  ${cut(fixedStart(r.text))}`).join("\n\n");
           if (!(await askConfirm(`These starts will change (the rest of each prompt is kept):\n\n${lines}`, { ok: `Fix ${bad.length}`, title: "Put the trigger word first" }))) return;
@@ -3044,13 +3044,13 @@ async function modelEditor(main, mid, tab) {
           oninput: (e) => { r.avoid = e.target.value; sync(); } });
         const move = (to) => () => { if (to < 0 || to >= rows.length) return; rows.splice(to, 0, rows.splice(i, 1)[0]); sync(); drawRows(); };
         list.append(h("div", { class: "panel", style: { padding: "12px 14px", marginBottom: "10px" } },
-          h("div", { class: "row between", style: { marginBottom: "6px" } },
+          h("div", { class: "row between mb-2" },
             h("div", { class: "row" }, h("strong", {}, "Prompt " + (i + 1)), i < 2 ? h("span", { class: "tag", title: "The previews rendered afterwards (Train page) use the first 2 prompts" }, "rendered afterwards") : null, check),
             h("div", { class: "row", style: { gap: "4px" } },
-              h("button", { class: "btn sm ghost", title: "Move up", disabled: i === 0, onclick: move(i - 1) }, "↑"),
-              h("button", { class: "btn sm ghost", title: "Move down", disabled: i === rows.length - 1, onclick: move(i + 1) }, "↓"),
-              h("button", { class: "btn sm ghost danger", onclick: () => { rows.splice(i, 1); sync(); drawRows(); } }, "Remove"))),
-          ta, h("div", { class: "field", style: { marginTop: "8px" } }, h("label", {}, "Words to avoid (optional)"), avoid)));
+              h("button", { class: "btn ghost sm", title: "Move up", disabled: i === 0, onclick: move(i - 1) }, "↑"),
+              h("button", { class: "btn ghost sm", title: "Move down", disabled: i === rows.length - 1, onclick: move(i + 1) }, "↓"),
+              h("button", { class: "btn ghost danger sm", onclick: () => { rows.splice(i, 1); sync(); drawRows(); } }, "Remove"))),
+          ta, h("div", { class: "field mt-2" }, h("label", {}, "Words to avoid (optional)"), avoid)));
         paint();
       });
     };
@@ -3072,8 +3072,8 @@ async function modelEditor(main, mid, tab) {
       fixBar, list,
       h("div", { class: "row", style: { gap: "8px", marginTop: "4px" } },
         h("button", { class: "btn", onclick: () => { rows.push({ text: m.trigger + ", ", avoid: "" }); sync(); drawRows(); } }, "Add an empty prompt")),
-      h("div", { style: { marginTop: "14px" } }, h("div", { class: "label" }, "Or build one from a group and a kind"), adder),
-      h("details", { style: { marginTop: "16px" } }, h("summary", { class: "label", style: { cursor: "pointer" } }, "The automatic prompts (used when the list above is empty)"),
+      h("div", { class: "mt-4" }, h("div", { class: "label" }, "Or build one from a group and a kind"), adder),
+      h("details", { class: "mt-4" }, h("summary", { class: "label", style: { cursor: "pointer" } }, "The automatic prompts (used when the list above is empty)"),
         h("p", { class: "small muted" }, "One per enabled group (up to 8), each with a kind that group has, and no sprite's own words."),
         d.auto_previews.map((p) => h("p", { class: "small mono" }, p.prompt)),
         h("button", { class: "btn sm", onclick: () => { rows.splice(0, rows.length, ...d.auto_previews.map((p) => split(p.prompt))); sync(); drawRows(); } }, "Copy them into the list to edit")),
@@ -3095,16 +3095,16 @@ async function modelEditor(main, mid, tab) {
           h("div", { class: "hint" }, "Projects are managed at the bottom of the Models page (new, rename, delete).")),
         field("Trigger word", "trigger", "The LoRA's word, first in every caption and prompt; also its file name (" + m.trigger + ".safetensors). Changing it means training again.", { mono: true }),
         field("Words at the end of every caption", "tail", "e.g. top-down view, facing up"),
-        h("div", { class: "inline-fields", style: { marginTop: "14px" } },
+        h("div", { class: "inline-fields mt-4" },
           h("div", { class: "field" }, h("label", {}, "Colour words"), h("select", { onchange: (e) => { m.colour_words = e.target.value; dirty = true; } },
             h("option", { value: "hard", selected: m.colour_words !== "neutral" }, "Hard surface (metal, plating)"), h("option", { value: "neutral", selected: m.colour_words === "neutral" }, "Neutral (body, highlights)"))),
           h("div", { class: "field" }, h("label", {}, "Remaster colours from"), h("select", { onchange: (e) => { m.colours_from = e.target.value; dirty = true; } },
             h("option", { value: "group", selected: m.colours_from === "group" }, "The group (one look per group)"), h("option", { value: "self", selected: m.colours_from === "self" }, "The sprite itself")))),
-        h("div", { class: "inline-fields", style: { marginTop: "14px" } },
+        h("div", { class: "inline-fields mt-4" },
           field("Size without a kind (px)", "size", null, { type: "number" }), field("Repeats", "repeats", "0: automatic (about 300 steps per epoch)", { type: "number" })),
         field("Words to avoid", "negative", "added to the generator's negative prompt and to the training previews, e.g. lit from below, shadows on top"),
         field("Fill for new sprites (%)", "fill", "50 to 100: how much of the canvas a new sprite's longest side takes (100: edge to edge; 90 leaves 3 px each side on 64 px). 0: as the LoRA draws it. A kind's own Fill overrides it; remasters keep the original's size", { type: "number" }),
-        h("div", { class: "inline-fields", style: { marginTop: "14px" } },
+        h("div", { class: "inline-fields mt-4" },
           h("div", { class: "field" }, h("label", {}, "Symmetry of new designs"), h("select", { onchange: (e) => { m.mirror = e.target.value; dirty = true; } },
             [["auto", "Automatic (like the model's sprites)"], ["left", "Always (mirror the left half)"], ["right", "Always (mirror the right half)"], ["none", "Never"]].map(([v, t]) => h("option", { value: v, selected: (m.mirror || "auto") === v }, t))),
             h("div", { class: "hint" }, "A sprite generated from a description or a sketch is mirrored about its own middle. Remasters follow their original.")),
@@ -3159,7 +3159,7 @@ async function modelEditor(main, mid, tab) {
       h("p", {}, r.problems ? `${r.problems} problem${r.problems === 1 ? "" : "s"} to fix before training.` : "No problem found."),
       ...r.findings.map((f) => h("div", { class: "note " + cls[f.level] },
         h("strong", {}, `${word[f.level]} · ${f.topic}. `), f.text,
-        f.fix ? h("div", { style: { marginTop: "4px" } }, h("strong", {}, "What to do: "), f.fix) : null)));
+        f.fix ? h("div", { class: "mt-1" }, h("strong", {}, "What to do: "), f.fix) : null)));
   };
 
   const draw = () => {
@@ -3206,7 +3206,7 @@ routes.palettes = async (main, parts) => {
     listPanel.innerHTML = "";
     if (!S.palettes.length) {
       listPanel.append(h("div", { class: "empty" }, "No palette yet.", h("br"), "Take one from a group's sprites, import a .hex / .gpl file (Lospec, Aseprite, GIMP), or start empty.",
-        h("br"), h("button", { class: "btn sm", style: { marginTop: "10px" }, onclick: () => newEmpty() }, "Start empty")));
+        h("br"), h("button", { class: "btn sm mt-3", onclick: () => newEmpty() }, "Start empty")));
       return;
     }
     listPanel.append(h("div", { class: "list" }, S.palettes.map((p) => h("div", { class: "list-item pal-item" + (p.id === current ? " on" : ""), tabindex: 0,
@@ -3216,7 +3216,7 @@ routes.palettes = async (main, parts) => {
       h("div", { class: "s" }, `${p.colours.length} colours, ${({ tune: "tuning only", snap: "snap", match: "match light, snap" })[p.mode]}`,
         p.used_by.length ? `, used by ${p.used_by.length} group${p.used_by.length === 1 ? "" : "s"}` : ""),
       ownerBadge(p))))),
-    h("button", { class: "btn sm ghost", style: { marginTop: "10px" }, onclick: () => newEmpty() }, "Start an empty one"));
+    h("button", { class: "btn ghost sm mt-3", onclick: () => newEmpty() }, "Start an empty one"));
   };
 
   const newEmpty = async () => {
@@ -3253,9 +3253,9 @@ routes.palettes = async (main, parts) => {
           h("select", { onchange: (e) => { batch = e.target.value; } }, batches.map((r) => h("option", { value: r.path, selected: r.path === batch }, `${r.title} (${r.count} sprites)`))))
           : h("div", { class: "note warn" }, "No batch with results yet."));
       }
-      form.append(h("div", { class: "field", style: { marginTop: "12px" } }, h("label", {}, "Model"),
+      form.append(h("div", { class: "field mt-3" }, h("label", {}, "Model"),
         h("select", { onchange: (e) => { mid = e.target.value; gid = ""; kid = ""; draw(); } }, ms.map((x) => h("option", { value: x.id, selected: x.id === mid }, x.label)))));
-      form.append(h("div", { class: "inline-fields", style: { marginTop: "12px" } },
+      form.append(h("div", { class: "inline-fields mt-3" },
         h("div", { class: "field" }, h("label", {}, "Group"), h("select", { onchange: (e) => { gid = e.target.value; } },
           how === "auto" ? null : h("option", { value: "" }, "Every group"), mm.groups.map((g) => h("option", { value: g.id, selected: g.id === gid }, g.label)))),
         how === "model" && mm.kinds.length ? h("div", { class: "field" }, h("label", {}, "Kind"), h("select", { onchange: (e) => { kid = e.target.value; } }, h("option", { value: "" }, "Every kind"), mm.kinds.map((k) => h("option", { value: k.id, selected: k.id === kid }, k.label)))) : null,
@@ -3264,12 +3264,12 @@ routes.palettes = async (main, parts) => {
         // what the group is compared with: the other groups of a model that has several
         const several = ms.filter((x) => x.groups.length > 1);
         if (!refMid || !ms.some((x) => x.id === refMid)) refMid = mm.groups.length > 1 ? mm.id : (several[0] || mm).id;
-        form.append(h("div", { class: "field", style: { marginTop: "12px" } }, h("label", {}, "Make it look like"),
+        form.append(h("div", { class: "field mt-3" }, h("label", {}, "Make it look like"),
           h("select", { onchange: (e) => { refMid = e.target.value; } }, ms.map((x) => h("option", { value: x.id, selected: x.id === refMid },
             x.groups.length > 1 ? `${x.label}: every group but this one` : `${x.label}: every sprite`))),
           h("div", { class: "hint" }, "A one-group model (a single group) has no other group: compare it with the model holding every group.")));
       }
-      if (how === "auto") form.append(h("label", { class: "check small", style: { marginTop: "12px" } },
+      if (how === "auto") form.append(h("label", { class: "check small mt-3" },
         h("input", { type: "checkbox", checked: useIt, onchange: (e) => { useIt = e.target.checked; } }), "Make it the group's palette (everything generated for the group gets it)"));
     };
     draw();
@@ -3301,8 +3301,8 @@ routes.palettes = async (main, parts) => {
       await loadPalettes(); drawList(); drawEditor();
     };
     m.innerHTML = "";
-    m.append(h("div", { class: "modal-box", style: { maxWidth: "620px" } }, h("h2", {}, "New palette"), form,
-      h("div", { class: "row", style: { marginTop: "16px" } },
+    m.append(h("div", { class: "modal-box modal-md" }, h("h2", {}, "New palette"), form,
+      h("div", { class: "row mt-4" },
         h("button", { class: "btn primary", onclick: (e) => { e.target.disabled = true; e.target.textContent = "Working…"; go().finally(() => { e.target.disabled = false; e.target.textContent = "Make the palette"; }); } }, "Make the palette"),
         h("button", { class: "btn ghost", onclick: closeModal }, "Cancel"))));
     m.hidden = false;
@@ -3371,7 +3371,7 @@ routes.palettes = async (main, parts) => {
       const d = await api("/models/" + mm.id);
       const ss = d.sprites.filter((x) => !sample.group || x.group === sample.group).slice(0, 8);
       prev.innerHTML = "";
-      prev.append(h("div", { class: "row", style: { marginBottom: "10px" } },
+      prev.append(h("div", { class: "row mb-3" },
         h("select", { onchange: (e) => { sample.model = e.target.value; sample.group = ""; store.set("palSample", sample); drawPreview(); } }, ms.map((x) => h("option", { value: x.id, selected: x.id === mm.id }, x.label))),
         h("select", { onchange: (e) => { sample.group = e.target.value; store.set("palSample", sample); drawPreview(); } }, h("option", { value: "" }, "Every group"),
           mm.groups.map((g) => h("option", { value: g.id, selected: g.id === sample.group }, g.label))),
@@ -3487,7 +3487,7 @@ routes.palettes = async (main, parts) => {
       h("div", { class: "panel" },
         h("div", { class: "panel-head" }, h("div", {},
           h("input", { type: "text", value: edit.label, style: { fontSize: "18px", fontWeight: 600, minWidth: "260px" }, oninput: (e) => { edit.label = e.target.value; dirty = true; saveBtn.disabled = false; } }),
-          h("div", { class: "small muted", style: { marginTop: "4px" } }, h("span", { class: "mono" }, edit.id), edit.source ? " · " + edit.source : "")),
+          h("div", { class: "small muted mt-1" }, h("span", { class: "mono" }, edit.id), edit.source ? " · " + edit.source : "")),
         h("div", { class: "row" }, ownerBadge(p), shareButton("palette", p.id, p, p.label, async () => { await loadPalettes(); drawList(); drawEditor(); }),
           p.access === "read" ? h("button", { class: "btn", title: "It is shared with you to use. Make a copy of your own to change it.", onclick: async () => {
             let id = (p.id + "_" + ME.username).replace(/[^a-z0-9_]/g, "_").slice(0, 60), k = 2;
@@ -3506,7 +3506,7 @@ routes.palettes = async (main, parts) => {
             if (await attempt(() => api("/palettes/" + p.id, { method: "DELETE" }), "Palette deleted")) { current = ""; dirty = false; await loadPalettes(); await loadCatalog(); current = (S.palettes[0] || {}).id || ""; drawList(); drawEditor(); }
           } }, "Delete"))),
         h("div", { class: "label" }, "How it is applied"), modeSeg, modeHint, warn,
-        h("div", { class: "label", style: { marginTop: "14px" } }, "Tuning ", h("span", { class: "muted small" }, "(double-click a slider to reset it)")),
+        h("div", { class: "label mt-4" }, "Tuning ", h("span", { class: "muted small" }, "(double-click a slider to reset it)")),
         h("div", { class: "tune-grid" },
           slider("brightness", "Brightness", -100, 100, "lifts the darks"),
           slider("contrast", "Contrast", -100, 100, ""),
@@ -3515,9 +3515,9 @@ routes.palettes = async (main, parts) => {
           slider("light", "Light from the top", -100, 100, "for sprites lit from below")),
         autoRow,
         h("div", { class: "label", id: "pal-count", style: { marginTop: "14px" } }, `Colours (${edit.colours.length})`), sw, colRow,
-        h("label", { class: "check small", style: { marginTop: "10px" } }, h("input", { type: "checkbox", checked: edit.words, onchange: (e) => { edit.words = e.target.checked; dirty = true; saveBtn.disabled = false; } }),
+        h("label", { class: "check small mt-3" }, h("input", { type: "checkbox", checked: edit.words, onchange: (e) => { edit.words = e.target.checked; dirty = true; saveBtn.disabled = false; } }),
           "Also name these colours in the prompt (instead of the colours read from the group's sprites)"),
-        h("div", { class: "row", style: { marginTop: "14px" } }, h("span", { class: "label" }, "Export"),
+        h("div", { class: "row mt-4" }, h("span", { class: "label" }, "Export"),
           ["hex", "gpl", "png", "json"].map((f) => h("a", { class: "btn sm", href: `/api/palettes/${p.id}/export?format=${f}`, download: `${p.id}.${f}`,
             title: { hex: "One colour per line (Lospec, Aseprite)", gpl: "GIMP, Krita, Inkscape palette", png: "A strip of swatches", json: "Everything, tuning included, to import elsewhere" }[f] }, "." + f)),
           dirty ? h("span", { class: "muted small" }, "save first: exports are made from the saved palette") : null)),
@@ -3556,7 +3556,7 @@ routes.jobs = async (main, parts) => {
         h("td", { class: "small muted nowrap" }, fmtTime(j.started || j.created)),
         h("td", { class: "small muted nowrap" }, j.started && j.ended ? fmtDur(j.ended - j.started) : ""),
         h("td", { class: "nowrap" }, j.foreign ? null : ["running", "queued"].includes(j.status)
-          ? h("button", { class: "btn sm danger", onclick: (e) => { e.stopPropagation(); attempt(() => api(`/jobs/${j.id}/cancel`, { body: {} }), "Cancelled").then(() => loop.poll({ force: true })); } }, "Cancel")
+          ? h("button", { class: "btn danger sm", onclick: (e) => { e.stopPropagation(); attempt(() => api(`/jobs/${j.id}/cancel`, { body: {} }), "Cancelled").then(() => loop.poll({ force: true })); } }, "Cancel")
           : ["failed", "cancelled", "interrupted"].includes(j.status)
             ? h("button", { class: "btn sm", onclick: (e) => { e.stopPropagation(); attempt(() => api(`/jobs/${j.id}/retry`, { body: {} }), "Queued again").then(() => loop.poll({ force: true })); } }, "Run again") : null))))));
     const pgr = pager(jobs.length, paging, () => { store.set("jobs_paging", { size: paging.size }); loop.poll({ force: true }); });
@@ -3640,7 +3640,7 @@ routes.settings = async (main) => {
         : h("input", { id: "s-" + k, type: "text", value: s[k], placeholder: d.defaults[k], oninput: (e) => { s[k] = e.target.value; } }),
       h("div", { class: "hint" }, hint)));
   }
-  form.append(h("div", { style: { marginTop: "18px" } }, h("button", { class: "btn primary", type: "submit" }, "Save settings")));
+  form.append(h("div", { class: "mt-5" }, h("button", { class: "btn primary", type: "submit" }, "Save settings")));
   const missing = Object.entries(d.scripts_found).filter(([, ok]) => !ok).map(([n]) => n);
   main.append(h("div", { class: "grid-2" }, form, h("div", { class: "stack" },
     h("div", { class: "panel" }, h("h2", {}, "Checks"),
@@ -3701,7 +3701,7 @@ routes.bases = async (main) => {
             h("td", { class: "small" }, `${b.loras.length} LoRA file${b.loras.length === 1 ? "" : "s"}`, b.trained.length ? h("div", { class: "muted" }, "trained: " + b.trained.join(", ")) : null),
             h("td", { class: "nowrap" }, admin ? [
               !b.installed && b.url ? h("button", { class: "btn sm", type: "button", disabled: b.busy, onclick: () => act(() => api(`/bases/${b.id}/download`, { body: {} }), "Downloading") }, b.partial ? "Resume" : "Download") : null, " ",
-              (b.installed || !b.builtin) ? h("button", { class: "btn sm ghost danger", type: "button", disabled: b.busy || b.loras.length > 0,
+              (b.installed || !b.builtin) ? h("button", { class: "btn ghost danger sm", type: "button", disabled: b.busy || b.loras.length > 0,
                 title: b.loras.length ? "LoRA files were made with it: delete them first (LoRA files page)" : b.busy ? "A download or a training uses it" : "", onclick: () => remove(b) }, b.builtin ? "Erase file" : "Remove") : null] : null)))))),
         h("p", { class: "hint" }, "SD 1.5 and SDXL are always listed. A base added here gets its own LoRA names (<trigger>_<id>) and training folders, so it never overwrites another one." + free)),
       admin ? h("div", { class: "grid-2" },
@@ -3720,7 +3720,7 @@ routes.bases = async (main) => {
             h("div", { class: "field" }, h("label", { for: "b-arch" }, "Architecture"), h("select", { id: "b-arch", onchange: (e) => { form.arch = e.target.value; } }, [["sd15", "SD 1.5 (512 px)"], ["sdxl", "SDXL (1024 px)"]].map(([v, t]) => h("option", { value: v, selected: v === form.arch }, t)))),
             h("div", { class: "field" }, h("label", { for: "b-sha" }, "SHA-256 (optional)"), h("input", { id: "b-sha", type: "text", value: form.sha256, class: "mono", oninput: (e) => { form.sha256 = e.target.value; } }))),
           h("div", { class: "hint" }, "The file is checked after the download: it must really be of the chosen architecture, or it is erased. Check the model's licence before you use what it makes."),
-          h("div", { style: { marginTop: "14px" } }, h("button", { class: "btn primary", type: "submit" }, "Add and download")))) : null);
+          h("div", { class: "mt-4" }, h("button", { class: "btn primary", type: "submit" }, "Add and download")))) : null);
   };
   await reload();
   const live = autoRefresh({
@@ -3757,8 +3757,8 @@ routes.storage = async (main) => {
           h("td", {}, c.label, h("div", { class: "faint small mono" }, c.path), h("div", { class: "bar", style: { marginTop: "6px", maxWidth: "420px" } }, h("i", { style: { width: Math.round((c.bytes / max) * 100) + "%" } }))),
           h("td", { class: "nowrap" }, fmtBytes(c.bytes)),
           h("td", { class: "nowrap", style: { textAlign: "right" } }, c.clean ? [
-            h("button", { class: "btn sm ghost", type: "button", disabled: !c.bytes, onclick: () => run(c, false) }, "Clean old"), " ",
-            h("button", { class: "btn sm ghost danger", type: "button", disabled: !c.bytes, onclick: () => run(c, true) }, "Erase all")] : null))))))),
+            h("button", { class: "btn ghost sm", type: "button", disabled: !c.bytes, onclick: () => run(c, false) }, "Clean old"), " ",
+            h("button", { class: "btn ghost danger sm", type: "button", disabled: !c.bytes, onclick: () => run(c, true) }, "Erase all")] : null))))))),
       h("div", { class: "grid-2" },
         h("div", { class: "panel" }, h("h2", {}, "Disks"), h("table", {}, h("tbody", {}, d.disks.map((k) => h("tr", {},
           h("td", {}, k.what.join(", ")), h("td", { style: { width: "30%" } }, h("div", { class: "bar" }, h("i", { style: { width: Math.round((k.used / k.total) * 100) + "%" } }))),
@@ -3788,7 +3788,7 @@ routes.updates = async (main) => {
   const box = h("div", { class: "stack" });
   const note = h("p", { class: "muted small" });
   main.append(head("Updates", "Sprite Studio, ComfyUI and kohya sd-scripts move to their latest released version only (a vX.Y.Z tag), never to unfinished work. Checking only reads; updating never touches your models, LoRAs or results. If an update fails its check, the previous version is put back automatically."),
-    h("div", { class: "row", style: { marginBottom: "12px" } }, h("button", { class: "btn", type: "button", id: "recheck" }, "Check again"), note), box);
+    h("div", { class: "row mb-3" }, h("button", { class: "btn", type: "button", id: "recheck" }, "Check again"), note), box);
   const targets = { "Sprite Studio": "studio", "ComfyUI": "comfyui", "kohya sd-scripts": "sd-scripts" };
   let data = null, checking = false;
   const start = async (target, text, title, ok) => {
@@ -3823,7 +3823,7 @@ routes.updates = async (main) => {
             : `Update ${it.name} from ${it.current} to ${it.latest}?${it.name === "ComfyUI" ? " ComfyUI restarts at the end." : " No training should be running."} If its check fails, the previous version is put back. It runs as a job: you can follow it in Jobs.`,
           "Update " + it.name, "Update") }, "Update now") : null,
       ] : h("p", { class: "muted small" }, it.error || "unknown error"),
-      it.studio && it.can_roll_back ? h("div", { class: "row", style: { marginTop: "8px" } }, h("button", { class: "btn ghost sm", type: "button", disabled: it.blocked && it.blocked.length > 0,
+      it.studio && it.can_roll_back ? h("div", { class: "row mt-2" }, h("button", { class: "btn ghost sm", type: "button", disabled: it.blocked && it.blocked.length > 0,
         title: it.blocked && it.blocked.length ? "Locked: " + it.blocked.join("; ") : "", onclick: () => start("studio-rollback",
         "Put the previous Sprite Studio version back (the copy kept before the last update)? The page restarts by itself.", "Go back", "Go back") }, "Go back to the previous version")) : null)) : []));
   };

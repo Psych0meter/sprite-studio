@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Design**: the menu is grouped in four sections (Create, Library, Models, System) and *Compare* is now *Compare sprites*. Spacing, dialog widths and colours come from shared styles instead of one-off values, so pages line up the same way (a few gaps moved by 2 px). Buttons have one class order. The sign-in page uses the shared style sheet. The results sort choice is kept with the other saved choices (the old one is still read).
 - **Train**: the base model choice lists every registered base, the download button works for any of them, and the time estimate uses the runs made with that base. The SD 1.5 and SDXL names, folders and LoRA files do not change.
 - **Models**: the model check can be run for any base model.
 

@@ -40,6 +40,8 @@ the LoRA is saved every two epochs, and you pick the epoch that looks best.
 how far a remaster may go: 0.4 stays close, 0.7 is a loose variation, 1.0
 ignores the starting image. The render is then cleaned into a sprite.
 
+The menu on the left has four sections: **Create** (Generate, Transitions, Batch), **Library** (Results, Gallery, Compare sprites, Palettes), **Models** (Models, Train, LoRA files, Compare LoRAs, Base models) and **System** (Jobs, and for administrators Storage, Updates, Users, Settings).
+
 ## 2. Work flow
 
 1. **Models**: create a model, add its sprites, give it groups and kinds.

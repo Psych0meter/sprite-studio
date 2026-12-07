@@ -1,5 +1,6 @@
 """The web app's API, on empty isolated folders (no GPU, no ComfyUI)."""
 
+import re
 import shutil
 from pathlib import Path
 
@@ -645,3 +646,14 @@ def test_transitions_preview_and_job(client, env):
         400,
         404,
     )
+
+
+def test_every_menu_entry_has_a_page_and_the_login_page_uses_the_shared_css():
+    static = Path(__file__).resolve().parent.parent / "webapp" / "static"
+    html = (static / "index.html").read_text()
+    js = (static / "app.js").read_text()
+    for route in re.findall(r'data-route="([a-z]*)"', html):
+        assert (f"routes.{route} =" in js) if route else 'routes[""]' in js, route
+    assert "<style" not in (static / "login.html").read_text()
+    for cls in re.findall(r'class: "(?:[^"]* )?((?:mt|mb)-\d)(?: [^"]*)?"', js):
+        assert f".{cls} " in (static / "app.css").read_text(), cls
