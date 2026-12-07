@@ -209,6 +209,8 @@ routes.results = async (main, _parts, params) => {
         h("span", { class: "muted small", title: s.prompt }, [s.params.denoise && s.params.denoise !== "n/a" ? `denoise ${s.params.denoise}` : "", s.params.lora || "",
           s.params.palette && s.params.palette !== "none" ? "palette " + base(s.params.palette).replace(/\.json$/, "") : ""].filter(Boolean).join(", ")),
         deletable ? h("span", { style: { marginLeft: "auto" } }, delBtn(s.path, `the sprite ${s.name} of this batch`, true)) : null),
+      s.animation ? h("div", { class: "anim-preview" }, h("img", { class: "px", src: fileUrl(s.animation), alt: "animation of " + s.name }),
+        h("div", { class: "small muted" }, "Animation preview. The sheet, the json and the gif are in the folder.")) : null,
       h("div", { class: "sprite-row" },
         s.orig ? tile({ path: s.orig, name: "original", w: s.orig_size && s.orig_size[0], h: s.orig_size && s.orig_size[1] }, { orig: true, refresh: redraw }) : null,
         s.variants.map((v) => tile(v, { pickAs, refresh: redraw, remaster: remaster(s), touchup: (x) => touchUp(x, s),
@@ -291,7 +293,7 @@ routes.results = async (main, _parts, params) => {
   };
   let shownBusy = false, shownMtime = 0, rowShown = null, liveRows = new Map(), makeRowFn = null;
   const rowKey = (x) => x.path || x.target || x.name;
-  const rowSig = (x) => (x.done ? "d" : "r") + "|" + (x.orig || "") + "|" + x.variants.map((v) => v.path).join(",");
+  const rowSig = (x) => (x.done ? "d" : "r") + "|" + (x.orig || "") + "|" + (x.animation || "") + "|" + x.variants.map((v) => v.path).join(",");
   // The list changes rarely: one look every 30 s, and a running result is patched row by row (no signature: the
   // list and the view each compare themselves with what they show).
   const liveLoop = autoRefresh({

@@ -401,15 +401,18 @@ shows what will run and how long it should take on your card.
 The **Transitions** page makes the frames of an animation that turns one sprite into another (a unit growing, an item breaking, a door opening). Click the first and the last sprite: the animation plays in the preview straight away.
 
 - **Frames between**: how many frames come between the two sprites (1 to 64). The two sprites are the first and the last frame.
-- **Change**: *Morph the shape* moves the outline from one shape to the other; *Dissolve* cuts both shapes as they are. Either way, only the colours of your two sprites appear, so the result needs no clean-up.
+- **Change**: *Morph the shape* moves the outline from one shape to the other; *Move the pixels* slides the pixels themselves from one sprite to the other, changing colour on the way; *Move the parts* cuts both sprites into pieces (an eye, a wing, a shell...) that move, grow or shrink as bodies, which looks most like real movement; *Dissolve* cuts both shapes as they are. In every case only the colours of your two sprites appear, so the result needs no clean-up.
+- **Keep it symmetric** (*Move the pixels* and *Move the parts*): for sprites that are symmetric left to right. The left half is planned and its mirror image is used for the right half, so both sides move the same way. The two sprites should both be symmetric about their middle; the first and last frames are always your sprites as they are.
+- **Pieces per sprite** (*Move the parts* only, 2 to 24): how finely each sprite is cut. Start at 10: too few and a piece holds several parts, too many and the pieces are hard to match.
+- **Pieces follow colour** (*Move the pixels* and *Move the parts*, 0 to 1): how a pixel chooses where it goes. At 0 it goes to the nearest place, so little moves. Higher, it looks for the same colour in the other sprite, so a bright core finds the other core wherever it is. Start at 0.3. A sprite with fewer pixels splits some of them so that nothing is left over. Pieces near the middle start first and the paths bend slightly. Where the sprites are very different, some frames still look speckled: use fewer frames, or let the model redraw them.
 - **Speed**: slow ends, even, speeds up or slows down.
 - **Sprites sit**: in the middle, or on the same line (for walking or standing sprites).
 - **Plays**: loop, there and back, or once. **Frames per second** sets the speed of the GIF.
 - **Frame size**: empty means the largest sprite, up to a multiple of 8. Sprites are never scaled: they are put on a square canvas.
 
-*Make the transition* queues a job. It writes, in the result folder, the frames (`<name>_s00.png`...), `transition.png` (all the frames in one row: a sprite sheet), `transition.json` (frame size, frame count, speed, loop and play order, to cut the sheet in a game engine) and `transition.gif`.
+*Make the transition* queues a job. It writes, in the result folder, the frames (`<name>_s00.png`...), `transition.png` (all the frames in one row: a sprite sheet), `transition.json` (frame size, frame count, speed, loop and play order, to cut the sheet in a game engine) and `transition.gif`. On the Results page the animation plays above the frames.
 
-**Redraw the frames in between with the model** sends every middle frame to the model with a low *how far the model may change a frame* (0.35). The same seed is used for all of them, so they stay alike. A frame the model fails to draw keeps its computed version. This needs the model's LoRA and ComfyUI, and uses the GPU. Check the redrawn frames: models can invent details, so try a lower value if the animation flickers.
+**Redraw the frames in between with the model** sends every middle frame to the model with a low *how far the model may change a frame* (0.35). The same seed is used for all of them, so they stay alike. A frame the model fails to draw keeps its computed version. This needs a LoRA and ComfyUI, and uses the GPU. The **LoRA** list works as on the Generate page: the default is the epoch chosen with Use on the Train page, and any other installed LoRA (another epoch, another model's) can be picked for this transition only, with its **Strength**. On the command line: `--lora FILE --strength 0.8`. Check the redrawn frames: models can invent details, so try a lower value if the animation flickers.
 
 ### 5.5 Comparing LoRAs
 

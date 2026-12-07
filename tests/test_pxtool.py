@@ -315,3 +315,126 @@ def test_pxtransition_script_makes_the_files(tmp_path):
     assert r.returncode == 0, r.stderr
     assert (out / ".done").is_file() and (out / "transition.gif").is_file() and (out / "job.txt").is_file()
     assert json.loads((out / "transition.json").read_text())["frame_count"] == 5
+
+
+def test_flow_moves_every_pixel_and_keeps_the_sprites_colours(tmp_path):
+    a, b = _two(tmp_path)
+    r = pxtool.morph_frames(a, b, 4, mode="flow")
+    assert len(r["frames"]) == 4 and r["side"] == 32
+    own = set()
+    for im in (r["start"], r["end"]):
+        own |= {tuple(p[:3]) for p in np.array(im).reshape(-1, 4) if p[3] > 127}
+    for f in r["frames"]:
+        arr = np.array(f).reshape(-1, 4)
+        assert (arr[:, 3] > 127).sum() > 0 and {tuple(p[:3]) for p in arr if p[3] > 127} <= own
+        assert set(arr[:, 3]) <= {0, 255}
+
+
+def test_flow_pairs_match_every_pixel_of_the_bigger_sprite_once():
+    side = 16
+    A = np.zeros((side, side, 4), np.uint8)
+    B = np.zeros((side, side, 4), np.uint8)
+    A[2:6, 2:6] = (200, 0, 0, 255)  # 16 pixels
+    B[8:14, 8:14] = (0, 0, 200, 255)  # 36 pixels
+    pa, ca, pb, cb = pxtool.flow_pairs(A, B, side)
+    assert len(pa) == len(pb) == 36
+    assert len({tuple(p) for p in pb}) == 36  # every pixel of B is the partner of exactly one
+    assert {tuple(p) for p in pa} == {(y, x) for y in range(2, 6) for x in range(2, 6)}
+
+
+def test_flow_follow_chooses_partners_by_colour():
+    side = 16
+    A = np.zeros((side, side, 4), np.uint8)
+    B = np.zeros((side, side, 4), np.uint8)
+    A[4, 2], A[4, 12] = (255, 0, 0, 255), (0, 0, 255, 255)  # red left, blue right
+    B[4, 2], B[4, 12] = (0, 0, 255, 255), (255, 0, 0, 255)  # swapped
+    near = pxtool.flow_pairs(A, B, side, follow=0.0)
+    same = pxtool.flow_pairs(A, B, side, follow=1.0)
+    assert [tuple(p) for p in near[2]] == [tuple(p) for p in near[0]]  # nearest place: nothing crosses
+    assert sorted(map(tuple, same[2])) == sorted(map(tuple, near[2]))
+    left = same[0][:, 1] == 2
+    assert same[2][left][0][1] == 12  # the red pixel travels to where red is now
+
+
+def test_flow_rejects_a_follow_outside_0_to_1(tmp_path):
+    a, b = _two(tmp_path)
+    with pytest.raises(ValueError):
+        pxtool.morph_frames(a, b, 3, mode="flow", follow=1.5)
+
+
+def _body_with_core(side=32):
+    arr = np.zeros((side, side, 4), np.uint8)
+    arr[6:26, 8:24] = (80, 60, 90, 255)  # the body
+    arr[14:18, 14:18] = (220, 40, 40, 255)  # a core
+    arr[8:12, 2:8] = (130, 90, 140, 255)  # a wing
+    return arr
+
+
+def test_segment_parts_covers_every_pixel_once_and_finds_the_core():
+    arr = _body_with_core()
+    parts = pxtool.segment_parts(arr, pieces=6)
+    n = int((arr[..., 3] > 127).sum())
+    assert sum(p["area"] for p in parts) == n and len(parts) >= 3
+    assert all(p["area"] >= 4 for p in parts)
+    core = min(parts, key=lambda p: np.linalg.norm(p["mean"] - (220, 40, 40)))
+    assert abs(core["centre"][0] - 15.5) < 1.5 and abs(core["centre"][1] - 15.5) < 1.5
+
+
+def test_part_links_use_every_piece_and_match_the_core_to_the_core():
+    a, b = _body_with_core(), _body_with_core()
+    b[14:18, 14:18] = (190, 90, 255, 255)
+    b[20:24, 20:28] = (130, 90, 140, 255)  # a piece the first sprite lacks
+    PA, PB = pxtool.segment_parts(a, 6), pxtool.segment_parts(b, 6)
+    links = pxtool.part_links(PA, PB, 32)
+    assert {i for i, _ in links} == set(range(len(PA))) and {j for _, j in links} == set(range(len(PB)))
+    ca = min(range(len(PA)), key=lambda i: np.linalg.norm(PA[i]["mean"] - (220, 40, 40)))
+    cb = min(range(len(PB)), key=lambda i: np.linalg.norm(PB[i]["mean"] - (190, 90, 255)))
+    assert (ca, cb) in links
+
+
+def test_parts_frames_use_only_the_sprites_own_colours(tmp_path):
+    a, b = _two(tmp_path)
+    r = pxtool.morph_frames(a, b, 4, mode="parts", pieces=6)
+    own = set()
+    for im in (r["start"], r["end"]):
+        own |= {tuple(p[:3]) for p in np.array(im).reshape(-1, 4) if p[3] > 127}
+    for f in r["frames"]:
+        arr = np.array(f).reshape(-1, 4)
+        assert (arr[:, 3] > 127).any() and {tuple(p[:3]) for p in arr if p[3] > 127} <= own
+    with pytest.raises(ValueError):
+        pxtool.morph_frames(a, b, 4, mode="parts", pieces=1)
+
+
+def test_fill_holes_takes_the_neighbours_colour_without_overflowing():
+    img = np.zeros((5, 5, 4), np.uint8)
+    img[1:4, 1:4] = (200, 210, 220, 255)
+    img[2, 2] = 0  # a hole inside a bright block (the sum of its neighbours is far above 255)
+    out = pxtool._fill_holes(img, np.array([[200.0, 210.0, 220.0], [20.0, 14.0, 30.0]]))
+    assert tuple(out[2, 2]) == (200, 210, 220, 255)
+
+
+def _symmetric_sprite(wing):
+    arr = np.zeros((32, 32, 4), np.uint8)
+    arr[6:26, 10:22] = (80, 60, 90, 255)
+    arr[14:18, 14:18] = (220, 40, 40, 255)
+    if wing:
+        arr[8:14, 3:10] = (130, 90, 140, 255)
+        arr[8:14, 22:29] = (130, 90, 140, 255)
+    return Image.fromarray(arr, "RGBA")
+
+
+@pytest.mark.parametrize("mode", ["flow", "parts"])
+def test_symmetric_transitions_move_both_sides_alike(mode):
+    a, b = _symmetric_sprite(False), _symmetric_sprite(True)
+    r = pxtool.morph_frames(a, b, 5, mode=mode, symmetric=True)
+    for f in r["frames"]:
+        alpha = np.array(f)[..., 3] > 127
+        assert alpha.any() and (alpha != alpha[:, ::-1]).mean() < 0.03
+
+
+def test_the_axis_and_left_half_of_a_sprite():
+    arr = np.array(_symmetric_sprite(True))
+    ax = pxtool._axis(arr)
+    assert ax == 15.5  # an even width: between two columns
+    assert not (pxtool._left_half(arr, ax)[:, 16:, 3] > 0).any()
+    assert (pxtool._left_half(arr, ax)[:, :16, 3] == arr[:, :16, 3]).all()

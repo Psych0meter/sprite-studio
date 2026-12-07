@@ -285,8 +285,8 @@ function readFile(file) {
 
 routes.transitions = async (main, _parts, params) => {
   const f = Object.assign({
-    model: "", from: "", to: "", frames: 6, ease: "inout", mode: "morph", anchor: "center", size: "", fps: 10, loop: "loop",
-    name: "transition", refine: false, group: "", kind: "", extra: "", denoise: 0.35, seed: "", lora: "",
+    model: "", from: "", to: "", frames: 6, ease: "inout", mode: "morph", follow: 0.3, pieces: 10, symmetric: false, anchor: "center", size: "", fps: 10, loop: "loop",
+    name: "transition", refine: false, group: "", kind: "", extra: "", denoise: 0.35, seed: "", lora: "", strength: 1.0,
   }, store.get("trans", {}), { from: "", to: "" });
   if (params.get("model")) f.model = params.get("model");
   if (params.get("from")) f.from = params.get("from");
@@ -365,7 +365,7 @@ routes.transitions = async (main, _parts, params) => {
     h("input", { id, type: "number", min, max, step, value: f[key], onchange: (e) => { f[key] = e.target.value; remember(); refreshPreview(); } }),
     hint ? h("div", { class: "hint" }, hint) : null);
   const choose = (label, key, opts, hint) => h("div", { class: "field" }, h("span", { class: "label" }, label),
-    seg(opts, f[key], (v) => { f[key] = v; remember(); refreshPreview(); }), hint ? h("div", { class: "hint" }, hint) : null);
+    seg(opts, f[key], (v) => { f[key] = v; remember(); if (key === "mode") draw(); refreshPreview(); }), hint ? h("div", { class: "hint" }, hint) : null);
 
   const draw = () => {
     form.innerHTML = "";
@@ -383,8 +383,12 @@ routes.transitions = async (main, _parts, params) => {
       num("t-frames", "Frames between", "frames", 1, 64, 1, "Without the two sprites."),
       num("t-fps", "Frames per second", "fps", 1, 60, 1),
       num("t-size", "Frame size (px)", "size", 8, 1024, 8, "Empty: the largest sprite, up to 8.")));
-    form.append(choose("Change", "mode", [{ id: "morph", label: "Morph the shape" }, { id: "dissolve", label: "Dissolve" }],
-      "Morph moves the outline from one shape to the other. Dissolve cuts both shapes as they are."));
+    form.append(choose("Change", "mode", [{ id: "morph", label: "Morph the shape" }, { id: "flow", label: "Move the pixels" }, { id: "parts", label: "Move the parts" }, { id: "dissolve", label: "Dissolve" }],
+      "Morph moves the outline from one shape to the other. Move the pixels slides every pixel from one sprite to the other. Move the parts cuts both sprites in pieces (an eye, a wing...) that move, grow or shrink as bodies, changing colour on the way. Dissolve cuts both shapes as they are."));
+    if (f.mode === "parts") form.append(num("t-pieces", "Pieces per sprite", "pieces", 2, 24, 1, "More pieces: finer movement, but harder to match."));
+    if (f.mode === "flow" || f.mode === "parts") form.append(h("label", { class: "check mt-3" },
+      h("input", { type: "checkbox", checked: f.symmetric, onchange: (e) => { f.symmetric = e.target.checked; remember(); refreshPreview(); } }), "Keep it symmetric (plan the left half, mirror it)"));
+    if (f.mode === "flow" || f.mode === "parts") form.append(num("t-follow", "Pieces follow colour (0 to 1)", "follow", 0, 1, 0.1, "Low: a pixel goes to the nearest place. High: a bright core finds the other sprite's bright core, even far away."));
     form.append(choose("Speed", "ease", [{ id: "inout", label: "Slow ends" }, { id: "linear", label: "Even" }, { id: "in", label: "Speeds up" }, { id: "out", label: "Slows down" }]));
     form.append(choose("Sprites sit", "anchor", [{ id: "center", label: "In the middle" }, { id: "bottom", label: "On the same line" }],
       "On the same line suits walking or standing sprites."));
@@ -397,6 +401,12 @@ routes.transitions = async (main, _parts, params) => {
       if (!m.groups.some((g) => g.id === f.group)) f.group = (m.groups.find((g) => g.enabled) || m.groups[0] || {}).id || "";
       if (m.kinds.length && !m.kinds.some((k) => k.id === f.kind)) f.kind = m.kinds[0].id;
       form.append(loraNote(m, f.lora));
+      form.append(h("div", { class: "inline-fields" },
+        h("div", { class: "field" }, h("label", { for: "t-lora" }, "LoRA"),
+          h("select", { id: "t-lora", onchange: (e) => { f.lora = e.target.value; remember(); draw(); } }, loraOptions(m, f.lora)),
+          h("div", { class: "hint" }, "Default: the epoch chosen with Use on the Train page. Pick another installed LoRA to redraw with it this time only.")),
+        h("div", { class: "field" }, h("label", { for: "t-strength" }, "Strength"),
+          h("input", { id: "t-strength", type: "number", min: 0, max: 1.6, step: 0.05, value: f.strength, onchange: (e) => { f.strength = e.target.value; remember(); } }))));
       form.append(h("div", { class: "inline-fields" },
         h("div", { class: "field" }, h("label", { for: "t-group" }, "Group"),
           h("select", { id: "t-group", onchange: (e) => { f.group = e.target.value; remember(); } },
@@ -420,7 +430,7 @@ routes.transitions = async (main, _parts, params) => {
   const submit = async () => {
     if (!f.from || !f.to) return toast("Pick the two sprites.", true);
     const body = Object.assign({}, f, {
-      refine: f.refine ? { model: f.model, group: f.group, kind: f.kind, extra: f.extra, denoise: f.denoise, seed: f.seed, lora: f.lora } : null,
+      refine: f.refine ? { model: f.model, group: f.group, kind: f.kind, extra: f.extra, denoise: f.denoise, seed: f.seed, lora: f.lora, strength: f.strength } : null,
     });
     const job = await attempt(() => api("/transitions", { body }), "Queued");
     if (!job) return;

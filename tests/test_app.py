@@ -635,9 +635,26 @@ def test_transitions_preview_and_job(client, env):
     assert r.status_code == 200
     d = r.json()
     assert len(d["frames"]) == 5 and d["frames"][0].startswith("data:image/png;base64,") and d["side"] % 8 == 0
-    for bad in ({"frames": 0}, {"frames": 65}, {"mode": "x"}, {"fps": 99}, {"size": 12}, {"from": ""}):
+    for bad in (
+        {"frames": 0},
+        {"frames": 65},
+        {"mode": "x"},
+        {"fps": 99},
+        {"follow": 2},
+        {"pieces": 1},
+        {"pieces": 40},
+        {"size": 12},
+        {"from": ""},
+    ):
         assert client.post("/api/transitions/preview", json={**body, **bad}).status_code == 400
     assert client.post("/api/transitions/preview", json={**body, "from": "/etc/passwd"}).status_code in (400, 403, 404)
+    assert client.post("/api/transitions/preview", json={**body, "mode": "flow", "follow": 0.5}).status_code == 200
+    assert (
+        client.post(
+            "/api/transitions/preview", json={**body, "mode": "parts", "pieces": 6, "symmetric": True}
+        ).status_code
+        == 200
+    )
     j = client.post("/api/transitions", json={**body, "name": "walk"})
     assert j.status_code == 200, j.text
     job = j.json()
@@ -662,3 +679,45 @@ def test_every_menu_entry_has_a_page_and_the_login_page_uses_the_shared_css():
     )  # (main.js starts the page last)
     for cls in re.findall(r'class: "(?:[^"]* )?((?:mt|mb)-\d)(?: [^"]*)?"', js):
         assert f".{cls} " in (static / "app.css").read_text(), cls
+
+
+def test_a_transition_can_redraw_with_another_lora(client, env, monkeypatch):
+    import app as webapp
+    from conftest import make_sprite
+
+    assert client.post("/api/models", json={"id": "units", "label": "Units"}).status_code == 200
+    m = client.get("/api/models/units").json()["model"]
+    loras = env["comfy"] / "models" / "loras"
+    loras.mkdir(parents=True, exist_ok=True)
+    (loras / f"{m['trigger']}.safetensors").write_bytes(b"x")
+    (loras / "other_e4.safetensors").write_bytes(b"y")
+    a = make_sprite(env["input"] / "a.png", 32, (200, 60, 60))
+    b = make_sprite(env["input"] / "b.png", 32, (60, 60, 200))
+    calls = []
+    monkeypatch.setattr(webapp.JOBS, "submit", lambda *a, **kw: calls.append((a, kw)) or {"id": "j1"})
+    refine = {"model": "units", "group": m["groups"][0]["id"], "kind": (m["kinds"] or [{"id": ""}])[0]["id"]}
+    body = {"from": str(a), "to": str(b), "frames": 3}
+    assert client.post("/api/transitions", json={**body, "refine": refine}).status_code == 200
+    assert "PX_LORA" not in calls[-1][1]["env"]
+    r = client.post(
+        "/api/transitions", json={**body, "refine": {**refine, "lora": "other_e4.safetensors", "strength": 0.7}}
+    )
+    assert r.status_code == 200, r.text
+    env_ = calls[-1][1]["env"]
+    assert env_["PX_LORA"] == "other_e4.safetensors" and env_["PX_LORA_STRENGTH"] == "0.7"
+    assert calls[-1][1]["lane"] == "gpu"
+    assert (
+        client.post("/api/transitions", json={**body, "refine": {**refine, "lora": "missing.safetensors"}}).status_code
+        == 400
+    )
+
+
+def test_a_result_with_an_animation_points_to_its_gif(client, env):
+    d = env["output"] / "move_1"
+    d.mkdir(parents=True)
+    (d / "job.txt").write_text("kind=transition name=move\n")
+    (d / "transition.gif").write_bytes(b"GIF89a")
+    assert client.get("/api/results/detail", params={"path": str(d)}).json()["animation"] == str(d / "transition.gif")
+    plain = env["output"] / "plain_1"
+    plain.mkdir()
+    assert client.get("/api/results/detail", params={"path": str(plain)}).json()["animation"] == ""
