@@ -45,6 +45,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 from scipy.optimize import linear_sum_assignment
+from scipy.spatial import cKDTree
 from scipy.spatial.distance import cdist
 
 # The flat background the LoRA was trained on, removed after generation.
@@ -1077,7 +1078,9 @@ LOOPS = ("none", "loop", "pingpong")
 
 def ease_t(t, ease="inout"):
     """The progress of a transition at time t (0 to 1) for an easing curve."""
-    t = min(1.0, max(0.0, float(t)))
+    t = np.clip(t, 0.0, 1.0)
+    if np.ndim(t) == 0:
+        t = float(t)
     if ease == "in":
         return t * t
     if ease == "out":
@@ -1182,14 +1185,14 @@ def _nearest_colours(rgb, palette):
     return palette[np.argmin(cdist(rgb, palette, "sqeuclidean"), axis=1)]
 
 
-def _fill_holes(img, palette):
+def _fill_holes(img, palette, need=5):
     """Closes the one-pixel gaps that rounding leaves inside a shape (a transparent pixel with 5 or more opaque
     neighbours takes their average colour, snapped to the palette)."""
     mask = img[..., 3] > 127
     k = np.ones((3, 3))
     k[1, 1] = 0
     cnt = ndimage.convolve(mask.astype(float), k, mode="constant")
-    holes = ~mask & (cnt >= 5)
+    holes = ~mask & (cnt >= need)
     if not holes.any():
         return img
     avg = np.stack([ndimage.convolve(img[..., c] * mask, k, mode="constant") for c in range(3)], -1)
@@ -1223,17 +1226,44 @@ def flow_pairs(A, B, side, follow=0.3):
     return pa, ca, pb[j], cb[j]
 
 
-def _flow_frames(A, B, side, n, ease, follow):
+def _neighbour_mean(points, values, k=10):
+    """For each point, the mean of `values` over its k nearest points (itself included): what its neighbours do."""
+    k = min(k, len(points))
+    _, idx = cKDTree(points).query(points, k=k)
+    return values[idx.reshape(len(points), -1)].mean(axis=1)
+
+
+def _flow_plan(pa, pb, side):
+    """How pixels travel, so that neighbours move together: the mean displacement of each pixel's neighbours (it
+    shapes the middle of the path; the two ends stay exact), the sway of the path (a small arc, mirrored left
+    and right so a symmetric sprite stays symmetric) and a start delay (what is near the middle goes first)."""
+    d = pb - pa
+    group = _neighbour_mean(pa, d)
+    centre = (pa.mean(axis=0) + pb.mean(axis=0)) / 2
+    r = (np.linalg.norm(pa - centre, axis=1) + np.linalg.norm(pb - centre, axis=1)) / 2
+    r = _neighbour_mean(pa, r)
+    delay = r / max(float(r.max()), 1e-9)
+    side_sign = np.sign(np.rint(pa[:, 1] - centre[1]))  # -1 left, 0 middle, 1 right
+    sway = np.stack([-group[:, 1], group[:, 0]], axis=1) * side_sign[:, None]  # a quarter turn of the group's move
+    return d, group, sway, delay
+
+
+def _flow_frames(A, B, side, n, ease, follow, span=0.35, arc=0.12, smooth=0.8):
     pa, ca, pb, cb = flow_pairs(A, B, side, follow)
+    d, group, sway, delay = _flow_plan(pa, pb, side)
     palette = np.unique(np.vstack([A[A[..., 3] > 127][:, :3], B[B[..., 3] > 127][:, :3]]), axis=0).astype(float)
     frames = []
     for i in range(1, n + 1):
-        tt = ease_t(i / (n + 1), ease)
-        yx = np.clip(np.rint(pa + tt * (pb - pa)).astype(np.int64), 0, side - 1)
-        rgb = _nearest_colours((1 - tt) * ca + tt * cb, palette)
+        t = i / (n + 1)
+        tt = ease_t(np.clip((t - span * delay) / (1 - span), 0, 1), ease)  # each pixel has its own clock
+        bend = (4 * tt * (1 - tt))[:, None]
+        pos = pa + tt[:, None] * d + bend * (smooth * (group - d) + arc * sway)
+        yx = np.clip(np.rint(pos).astype(np.int64), 0, side - 1)
+        rgb = _nearest_colours((1 - tt)[:, None] * ca + tt[:, None] * cb, palette)
         lum = rgb @ np.array([0.30, 0.59, 0.11])
         img = _paint(side, yx[:, 0], yx[:, 1], rgb.astype(np.uint8), lum)
-        frames.append(Image.fromarray(_fill_holes(img, palette), "RGBA"))
+        img = _fill_holes(_fill_holes(img, palette, 5), palette, 4)
+        frames.append(Image.fromarray(img, "RGBA"))
     return frames
 
 

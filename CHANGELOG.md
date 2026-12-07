@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Transitions**: a new way to change, *Move the pieces*. Instead of a fade, the pixels of the first sprite slide to places in the last one and change colour on the way: wings come out of the body, a glowing core moves and turns from red to purple. *Pieces follow colour* (0 to 1) sets how a piece picks its place: low, the nearest one; high, the same colour, even far away. Still only the sprites' own colours. Command line: `pxtransition.sh --mode flow --follow 0.3`.
+- **Transitions**: a new way to change, *Move the pieces*. Instead of a fade, the pixels of the first sprite slide to places in the last one and change colour on the way: wings come out of the body, a glowing core moves and turns from red to purple. Neighbouring pixels travel together, along a slight arc, and what is near the middle starts first. *Pieces follow colour* (0 to 1) sets how a piece picks its place: low, the nearest one; high, the same colour, even far away. Still only the sprites' own colours. Command line: `pxtransition.sh --mode flow --follow 0.3`.
 
 ## [0.5.0] - 2026-12-07
 

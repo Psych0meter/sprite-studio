@@ -402,7 +402,7 @@ The **Transitions** page makes the frames of an animation that turns one sprite 
 
 - **Frames between**: how many frames come between the two sprites (1 to 64). The two sprites are the first and the last frame.
 - **Change**: *Morph the shape* moves the outline from one shape to the other; *Move the pieces* slides the pixels themselves from one sprite to the other, changing colour on the way; *Dissolve* cuts both shapes as they are. In every case only the colours of your two sprites appear, so the result needs no clean-up.
-- **Pieces follow colour** (*Move the pieces* only, 0 to 1): how a pixel chooses where it goes. At 0 it goes to the nearest place, so little moves. Higher, it looks for the same colour in the other sprite, so a bright core finds the other core wherever it is. Start at 0.3. A sprite with fewer pixels splits some of them so that nothing is left over. Where the sprites are very different, some frames look speckled: use fewer frames, or let the model redraw them.
+- **Pieces follow colour** (*Move the pieces* only, 0 to 1): how a pixel chooses where it goes. At 0 it goes to the nearest place, so little moves. Higher, it looks for the same colour in the other sprite, so a bright core finds the other core wherever it is. Start at 0.3. A sprite with fewer pixels splits some of them so that nothing is left over. Pieces near the middle start first and the paths bend slightly. Where the sprites are very different, some frames still look speckled: use fewer frames, or let the model redraw them.
 - **Speed**: slow ends, even, speeds up or slows down.
 - **Sprites sit**: in the middle, or on the same line (for walking or standing sprites).
 - **Plays**: loop, there and back, or once. **Frames per second** sets the speed of the GIF.
