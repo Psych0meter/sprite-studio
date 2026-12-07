@@ -73,6 +73,7 @@ import pxupdate  # noqa: E402  (updates to released versions: scripts/pxupdate.p
 
 import pxbases  # noqa: E402  (the base models: scripts/pxbases.py)
 import pxmodel  # noqa: E402  (the sprite models: scripts/pxmodel.py)
+import pxtool  # noqa: E402  (image tools: transitions are previewed here)
 import storage  # noqa: E402  (disk use and clean-ups: webapp/storage.py)
 from pxtool import MAX_COLOURS  # noqa: E402  (the most colours a palette holds)
 
@@ -533,7 +534,9 @@ class Jobs:
         try:
             if job["meta"].get("needs_free_gpu") and must_free_gpu():
                 stopped_comfy = self._free_gpu(job)
-            elif job["kind"] in ("generate", "batch", "matrix", "previews") and not comfy_status()["up"]:
+            elif (
+                job["kind"] in ("generate", "batch", "matrix", "previews") or job["meta"].get("refine")
+            ) and not comfy_status()["up"]:
                 # ComfyUI may be starting again after a training run
                 self._log(job, "waiting for ComfyUI to answer (up to 3 minutes)")
                 for _ in range(90):
@@ -750,6 +753,13 @@ def progress(job: dict) -> dict:
             what = "preview" if kind == "previews" else "cell"
             return {"fraction": (i - 1) / t, "text": f"{what} {i} of {t}"}
         return {"fraction": 0, "text": "starting"}
+    if kind == "transition":
+        text = read_log(job, 20000)
+        m = re.findall(r"=== \[(\d+)/(\d+)\]", text)
+        if m:
+            i, t = map(int, m[-1])
+            return {"fraction": (i - 1) / t, "text": f"frame {i} of {t}"}
+        return {"fraction": 1 if job["status"] == "done" else 0, "text": "computing the frames"}
     if kind == "generate":
         text = read_log(job, 20000)
         n = meta.get("count", 1)
@@ -927,7 +937,7 @@ def sprite_list(root: Path, sub: str = "", recursive: bool = False) -> list[dict
     return out
 
 
-VARIANT_SKIP = {"orig", "init", "sketch"}
+VARIANT_SKIP = {"orig", "init", "sketch", "transition"}
 
 
 def is_variant(f: Path) -> bool:
@@ -2187,7 +2197,7 @@ def api_jobs():
 def api_job(jid: str):
     j = job_get(jid)
     v = JOBS.view(j)
-    if j.get("out") and j["kind"] == "generate" and Path(j["out"]).is_dir():
+    if j.get("out") and j["kind"] in ("generate", "transition") and Path(j["out"]).is_dir():
         v["result"] = result_set(Path(j["out"]))
     return v
 
@@ -2211,7 +2221,7 @@ def api_job_retry(jid: str):
     j = job_get(jid)
     cmd = list(j["cmd"])
     out = j["out"]
-    if j["kind"] == "generate" and "--out" in cmd:
+    if j["kind"] in ("generate", "transition") and "--out" in cmd:
         out = re.sub(r"_\d{8}-\d{6}$", "", out) + f"_{dt.datetime.now():%Y%m%d-%H%M%S}"
         cmd[cmd.index("--out") + 1] = out
     return JOBS.submit(j["kind"], j["title"], cmd, lane=j["lane"], env=j["env"], out=out, meta=j["meta"])
@@ -2325,6 +2335,124 @@ async def api_generate(request: Request):
     if b.get("mask"):
         title = "Touch-up: " + title
     return JOBS.submit("generate", title, cmd, env=lora_env(b, m), out=out, meta={"count": count, "request": b})
+
+
+def transition_options(b: dict) -> dict:
+    """The checked options of a transition request (shared by the preview and the job)."""
+    frames = body_get(b, "frames", 6, int)
+    if not 1 <= frames <= 64:
+        raise HTTPException(400, "frames: between 1 and 64")
+    o = {
+        "frames": frames,
+        "ease": b.get("ease") or "inout",
+        "mode": b.get("mode") or "morph",
+        "anchor": b.get("anchor") or "center",
+        "fps": body_get(b, "fps", 10, int),
+        "loop": b.get("loop") or "loop",
+        "size": None,
+    }
+    if o["ease"] not in pxtool.EASES or o["mode"] not in pxtool.MORPH_MODES or o["anchor"] not in pxtool.ANCHORS:
+        raise HTTPException(400, "unknown ease, mode or anchor")
+    if o["loop"] not in pxtool.LOOPS or not 1 <= o["fps"] <= 60:
+        raise HTTPException(400, "loop: none, loop or pingpong; fps: 1 to 60")
+    if b.get("size") not in (None, ""):
+        o["size"] = body_get(b, "size", 64, int)
+        if o["size"] % 8 or not 8 <= o["size"] <= 1024:
+            raise HTTPException(400, "size: a multiple of 8, up to 1024")
+    return o
+
+
+def transition_sprites(b: dict) -> tuple[Path, Path]:
+    if not b.get("from") or not b.get("to"):
+        raise HTTPException(400, "pick the two sprites")
+    return safe_path(b["from"], write=False), safe_path(b["to"], write=False)
+
+
+@app.post("/api/transitions/preview")
+async def api_transitions_preview(request: Request):
+    """The computed frames between two sprites, as PNG data URLs (nothing is saved)."""
+    b = await request.json()
+    o = transition_options(b)
+    pa, pb = transition_sprites(b)
+    try:
+        with Image.open(pa) as a, Image.open(pb) as c:
+            r = pxtool.morph_frames(a, c, o["frames"], o["ease"], o["mode"], o["anchor"], o["size"])
+    except (OSError, UnidentifiedImageError, ValueError) as e:
+        raise HTTPException(400, str(e)) from e
+    urls = []
+    for im in [r["start"], *r["frames"], r["end"]]:
+        buf = io.BytesIO()
+        im.save(buf, "PNG")
+        urls.append("data:image/png;base64," + base64.b64encode(buf.getvalue()).decode())
+    return {"side": r["side"], "frames": urls, "fps": o["fps"], "loop": o["loop"]}
+
+
+@app.post("/api/transitions")
+async def api_transitions(request: Request):
+    """A job: the frames between two sprites, a sprite sheet, its json and a gif. With `refine`
+    ({model, group, kind, extra, denoise, seed, lora, strength}) the model redraws the frames in between."""
+    b = await request.json()
+    o = transition_options(b)
+    pa, pb = transition_sprites(b)
+    name = name_ok(b.get("name") or "transition")
+    out = str(setting_path("px_output") / f"{name}_{dt.datetime.now():%Y%m%d-%H%M%S}")
+    claim_folder(Path(out).name)
+    cmd = [
+        str(SCRIPTS / "pxtransition.sh"),
+        "--from",
+        str(pa),
+        "--to",
+        str(pb),
+        "--frames",
+        str(o["frames"]),
+        "--ease",
+        o["ease"],
+        "--mode",
+        o["mode"],
+        "--anchor",
+        o["anchor"],
+        "--fps",
+        str(o["fps"]),
+        "--loop",
+        o["loop"],
+        "--name",
+        name,
+        "--out",
+        out,
+    ]
+    if o["size"]:
+        cmd += ["--size", str(o["size"])]
+    env: dict = {}
+    refine = b.get("refine")
+    if refine:
+        m = model_cfg(body_model(refine), write=False)
+        group = next((g for g in m["groups"] if g["id"] == refine.get("group")), None)
+        if not group:
+            raise HTTPException(400, "choose a group for the redrawn frames")
+        kind = next((k for k in m["kinds"] if k["id"] == refine.get("kind")), None)
+        if m["kinds"] and not kind:
+            raise HTTPException(400, "choose a kind for the redrawn frames")
+        require_lora(m, name_ok(refine["lora"]) if refine.get("lora") else "")
+        cmd += ["--refine", m["id"], "--group", group["id"]]
+        if kind:
+            cmd += ["--kind", kind["id"]]
+        if (refine.get("extra") or "").strip():
+            cmd += ["--extra", refine["extra"].strip()]
+        if refine.get("denoise") not in (None, ""):
+            cmd += ["--denoise", str(body_get(refine, "denoise", 0.35, float))]
+        if refine.get("seed") not in (None, ""):
+            cmd += ["--seed", str(body_get(refine, "seed", 0, int))]
+        env = lora_env(refine, m)
+    title = f"Transition: {pa.stem} to {pb.stem}" + (" (redrawn)" if refine else "")
+    return JOBS.submit(
+        "transition",
+        title,
+        cmd,
+        lane="gpu" if refine else "cpu",
+        env=env,
+        out=out,
+        meta={"refine": bool(refine), "request": b},
+    )
 
 
 @app.post("/api/batch/plan")

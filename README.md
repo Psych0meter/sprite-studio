@@ -27,6 +27,7 @@ web app and a set of command-line tools.
   a description or a sketch, touch up part of a sprite with a mask. Results
   are cleaned into real sprites: background removed, pixels read on the
   model's grid, colours limited to 64, outline, optional symmetry and fill.
+- **Transitions**: the frames between two sprites for an animation: a sprite sheet, its JSON and a GIF, computed from the sprites (or redrawn by the model).
 - **Batches**: remaster every sprite of a model, or invent N new ones per
   group and kind, resumable, with comparison sheets.
 - **LoRA files**: every installed LoRA in a table (model, epoch, date, size,
@@ -98,6 +99,7 @@ in the `PATH` of the installation's user):
 | `train_lora.sh` | `setup`, `dataset`, `train`, `install` a model's LoRA (`CATEGORY=<model>`) |
 | `pxpreviews.sh` | the preview images a training run is missing, rendered through ComfyUI |
 | `pxmake.sh` | one generation: prompt, ComfyUI render, clean-up into sprites |
+| `pxtransition.sh` | the frames between two sprites: sprite sheet, json, gif |
 | `pxbatch.sh` | every sprite of a model remastered, or new ones invented |
 | `pxmatrix.sh` | a LoRA comparison: checkpoints x strengths on fixed seeds |
 | `pxbases.py` | the base models: list, add, download, remove checkpoints |

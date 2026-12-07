@@ -7,6 +7,8 @@
                      [--max-colours 64] [--outline-style dark|selective] [--edge 0.5] [--no-outline] [--min-part 0.004] [--key-tol 70]
                      [--keep-green] [--no-tidy] [--keep-mask MASK --base SPRITE] [--legacy --margin 2]
   pxtool.py sheet    <out.png> <folder>... [--cell 160]
+  pxtool.py morph    <from.png> <to.png> <folder> [--frames 6] [--ease inout] [--mode morph|dissolve] [--anchor center|bottom]
+  pxtool.py transition-build <folder> --name NAME [--fps 10] [--loop loop|pingpong|none]
   pxtool.py palette-extract | palette-apply | palette-autotune | palette-words | palette-export
 
 `init` puts a sprite on the flat green background the LoRA was trained on,
@@ -20,6 +22,9 @@ dropped (real side parts kept), the render's own colours kept (256 at most, 64 b
 one sprite pixel per block of the pixel grid (majority vote, the grid's
 phase matched to the render), lone pixels tidied, a dark outline, an optional mirror. It also writes
 a 4x preview and prints the sprite-standard checks.
+
+`morph` computes the frames between two sprites (no model: shapes move, colours switch in an ordered dither,
+only the sprites' own colours appear); `transition-build` writes a transition's sprite sheet, json and gif.
 
 `sheet` lays out an original and its variants for comparison. The palette-*
 commands make, apply and export the palettes of the web app (see below).
@@ -1060,6 +1065,207 @@ def post(
     print("sprite standard:", "ok" if not problems else "; ".join(problems))
 
 
+# ---------------------------------------------------------------- transitions: frames between two sprites
+
+EASES = ("linear", "in", "out", "inout")
+MORPH_MODES = ("morph", "dissolve")
+ANCHORS = ("center", "bottom")
+LOOPS = ("none", "loop", "pingpong")
+
+
+def ease_t(t, ease="inout"):
+    """The progress of a transition at time t (0 to 1) for an easing curve."""
+    t = min(1.0, max(0.0, float(t)))
+    if ease == "in":
+        return t * t
+    if ease == "out":
+        return 1 - (1 - t) * (1 - t)
+    if ease == "inout":
+        return t * t * (3 - 2 * t)
+    return t
+
+
+def bayer_matrix(n=8):
+    """An n x n ordered-dither threshold matrix (n a power of two), values in (0, 1)."""
+    m = np.zeros((1, 1))
+    while m.shape[0] < n:
+        m = np.block([[4 * m, 4 * m + 2], [4 * m + 3, 4 * m + 1]])
+    return (m + 0.5) / (n * n)
+
+
+def _on_canvas(im, side, anchor):
+    """The sprite, unscaled, on a transparent side x side canvas (centred, or standing on its bottom edge)."""
+    im = im.convert("RGBA")
+    box = im.getbbox()  # the sprite's own pixels: transparent margins are not part of its shape
+    if box is None:
+        return Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    im = im.crop(box)
+    x = (side - im.width) // 2
+    y = side - im.height if anchor == "bottom" else (side - im.height) // 2
+    out = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    out.alpha_composite(im, (x, y))
+    return out
+
+
+def _sdf(mask):
+    """Signed distance to a silhouette's edge: positive inside, negative outside."""
+    side = max(mask.shape)
+    if not mask.any():
+        return np.full(mask.shape, -float(side))
+    if mask.all():
+        return np.full(mask.shape, float(side))
+    return ndimage.distance_transform_edt(mask) - ndimage.distance_transform_edt(~mask)
+
+
+def _colour_field(arr):
+    """Every pixel's colour: the sprite's own where it is opaque, else its nearest opaque pixel's (an outline
+    carries outward, so a silhouette that grows past the sprite's edge gets its edge colour)."""
+    mask = arr[..., 3] > 127
+    if not mask.any():
+        return arr[..., :3].copy()
+    idx = ndimage.distance_transform_edt(~mask, return_distances=False, return_indices=True)
+    return arr[idx[0], idx[1], :3]
+
+
+def transition_side(a, b, side=None):
+    """The square canvas both sprites are put on: the largest side of either, up to a multiple of 8."""
+    need = 1
+    for im in (a, b):
+        box = im.convert("RGBA").getbbox()
+        if box:
+            need = max(need, box[2] - box[0], box[3] - box[1])
+    if side and side < need:
+        raise ValueError(f"size {side} is smaller than the sprites ({need} px)")
+    return side or max(8, -(-need // 8) * 8)
+
+
+def morph_frames(a, b, n, ease="inout", mode="morph", anchor="center", side=None):
+    """The n frames between sprite `a` and sprite `b` (PIL images), plus both of them on the shared canvas:
+    {"start": img, "frames": [img] * n, "end": img, "side": int}. The sprites are not scaled.
+    `morph`: the silhouette moves from one shape to the other (signed distance fields) and every pixel takes the
+    colour of one sprite or the other, switching in an ordered-dither pattern, so only the sprites' own colours
+    appear. `dissolve`: the same dither, with the silhouettes cut as they are."""
+    if mode not in MORPH_MODES:
+        raise ValueError(f"mode: {', '.join(MORPH_MODES)}")
+    if anchor not in ANCHORS:
+        raise ValueError(f"anchor: {', '.join(ANCHORS)}")
+    if not 1 <= n <= 64:
+        raise ValueError("frames: 1 to 64")
+    side = transition_side(a, b, side)
+    ca, cb = _on_canvas(a, side, anchor), _on_canvas(b, side, anchor)
+    A, B = np.array(ca), np.array(cb)
+    mA, mB = A[..., 3] > 127, B[..., 3] > 127
+    colA, colB = _colour_field(A), _colour_field(B)
+    sdA, sdB = (_sdf(mA), _sdf(mB)) if mode == "morph" else (None, None)
+    thr = np.tile(bayer_matrix(8), (-(-side // 8), -(-side // 8)))[:side, :side]
+    frames = []
+    for i in range(1, n + 1):
+        tt = ease_t(i / (n + 1), ease)
+        take_b = thr < tt
+        if mode == "morph":
+            alpha = ((1 - tt) * sdA + tt * sdB) > 0
+            rgb = np.where(take_b[..., None], colB, colA)
+        else:
+            alpha = np.where(take_b, mB, mA)
+            rgb = np.where(take_b[..., None], B[..., :3], A[..., :3])
+        out = np.zeros((side, side, 4), np.uint8)
+        out[..., :3] = np.where(alpha[..., None], rgb, 0)
+        out[..., 3] = np.where(alpha, 255, 0)
+        frames.append(Image.fromarray(out, "RGBA"))
+    return {"start": ca, "frames": frames, "end": cb, "side": side}
+
+
+def _gif_frames(frames, scale):
+    """Palette frames with one transparent index, enlarged with hard edges, for an animated GIF."""
+    out = []
+    for im in frames:
+        im = im.resize((im.width * scale, im.height * scale), Image.Resampling.NEAREST)
+        alpha = im.getchannel("A")
+        p = im.convert("RGB").convert("P", palette=Image.Palette.ADAPTIVE, colors=255)
+        p.paste(255, Image.eval(alpha, lambda v: 255 if v <= 127 else 0))
+        p.info["transparency"] = 255
+        out.append(p)
+    return out
+
+
+def play_order(count, loop="loop"):
+    """The order frames play in: 0..count-1, and for a ping-pong back down again (the ends are not repeated)."""
+    order = list(range(count))
+    return order + order[-2:0:-1] if loop == "pingpong" and count > 2 else order
+
+
+def write_transition(frames, dst, fps=10, loop="loop", names=None, extra=None):
+    """Writes next to `dst` (a path without extension): <dst>.png (all the frames side by side, one row, on
+    transparency: a sprite sheet), <dst>.json (frame size and count, fps, loop, file names: what a game engine
+    needs to cut the sheet) and <dst>.gif (the animation, enlarged to at least 128 px). Returns the JSON data."""
+    if not frames:
+        raise ValueError("no frames")
+    w, h = frames[0].size
+    if any(f.size != (w, h) for f in frames):
+        raise ValueError("the frames must all have the same size")
+    if loop not in LOOPS or not 1 <= int(fps) <= 60:
+        raise ValueError("loop: none, loop or pingpong; fps: 1 to 60")
+    sheet_img = Image.new("RGBA", (w * len(frames), h), (0, 0, 0, 0))
+    for i, f in enumerate(frames):
+        sheet_img.paste(f, (i * w, 0))
+    sheet_img.save(dst + ".png")
+    order = play_order(len(frames), loop)
+    scale = max(1, -(-128 // max(w, h)))
+    gifs = _gif_frames([frames[i] for i in order], scale)
+    gifs[0].save(
+        dst + ".gif",
+        save_all=True,
+        append_images=gifs[1:],
+        duration=int(round(1000 / int(fps))),
+        loop=0 if loop != "none" else 1,
+        disposal=2,
+        transparency=255,
+    )
+    data = {
+        "version": 1,
+        "sheet": os.path.basename(dst) + ".png",
+        "frame_width": w,
+        "frame_height": h,
+        "frame_count": len(frames),
+        "columns": len(frames),
+        "rows": 1,
+        "fps": int(fps),
+        "loop": loop,
+        "play_order": order,
+        "frames": names or [],
+    }
+    data.update(extra or {})
+    with open(dst + ".json", "w") as fh:
+        json.dump(data, fh, indent=1)
+    return data
+
+
+def transition_build(folder, name, fps=10, loop="loop", extra=None):
+    """Puts a transition's frames together. `folder/morph/frame_NN.png` are the sprite, the computed frames and the
+    other sprite (NN from 00); `folder/frames/frame_NN.png` are the same frames redrawn by the model, where there
+    are some (a failed one keeps its computed frame). Writes `<name>_sNN.png` for each frame in `folder`, and
+    transition.png / .json / .gif (see write_transition)."""
+    morph = sorted(f for f in os.listdir(os.path.join(folder, "morph")) if re.fullmatch(r"frame_\d+\.png", f))
+    if len(morph) < 3:
+        raise ValueError("a transition has at least one frame between its two sprites")
+    frames, names, refined = [], [], []
+    for i, f in enumerate(morph):
+        redone = os.path.join(folder, "frames", f)
+        use_redone = 0 < i < len(morph) - 1 and os.path.isfile(redone)
+        im = Image.open(redone if use_redone else os.path.join(folder, "morph", f)).convert("RGBA")
+        frames.append(im)
+        refined.append(use_redone)
+    side = frames[0].width
+    frames = [im if im.size == (side, side) else fit_sprite(im, side) for im in frames]
+    for i, im in enumerate(frames):
+        nm = f"{name}_s{i:02d}.png"
+        im.save(os.path.join(folder, nm))
+        names.append(nm)
+    return write_transition(
+        frames, os.path.join(folder, "transition"), fps, loop, names, dict(extra or {}, redrawn=refined)
+    )
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1071,6 +1277,20 @@ def main():
     s.add_argument("dst")
     s.add_argument("rows", nargs="+", help="sprite folders (orig.png + variants)")
     s.add_argument("--cell", type=int, default=160, help="cell size in px")
+    mo = sub.add_parser("morph", help="frames between two sprites")
+    mo.add_argument("src")
+    mo.add_argument("dst_sprite")
+    mo.add_argument("folder", help="where frame_00.png (the first sprite) ... frame_NN.png (the second) are written")
+    mo.add_argument("--frames", type=int, default=6, help="frames between the two sprites")
+    mo.add_argument("--ease", choices=EASES, default="inout")
+    mo.add_argument("--mode", choices=MORPH_MODES, default="morph")
+    mo.add_argument("--anchor", choices=ANCHORS, default="center")
+    mo.add_argument("--side", type=int, default=None, help="canvas size (default: the sprites' largest side, up to 8)")
+    tb = sub.add_parser("transition-build", help="the sheet, the json and the gif of a transition folder")
+    tb.add_argument("folder")
+    tb.add_argument("--name", required=True)
+    tb.add_argument("--fps", type=int, default=10)
+    tb.add_argument("--loop", choices=LOOPS, default="loop")
     i = sub.add_parser("init")
     i.add_argument("src")
     i.add_argument("dst")
@@ -1175,6 +1395,22 @@ def main():
         print(describe_glows(a.sprites) if a.glows else describe(a.sprites, neutral=a.neutral))
     elif a.cmd == "sheet":
         sheet(a.dst, a.rows, a.cell)
+    elif a.cmd == "morph":
+        try:
+            r = morph_frames(Image.open(a.src), Image.open(a.dst_sprite), a.frames, a.ease, a.mode, a.anchor, a.side)
+        except ValueError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        os.makedirs(a.folder, exist_ok=True)
+        for i, im in enumerate([r["start"], *r["frames"], r["end"]]):
+            im.save(os.path.join(a.folder, f"frame_{i:02d}.png"))
+        print(r["side"])
+    elif a.cmd == "transition-build":
+        try:
+            transition_build(a.folder, a.name, a.fps, a.loop)
+        except (ValueError, OSError) as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
     elif a.cmd == "init":
         prepare_init(a.src, a.dst, canvas=a.canvas, size=a.size, mask=a.mask)
     elif a.cmd == "post":

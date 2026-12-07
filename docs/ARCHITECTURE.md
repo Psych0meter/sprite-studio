@@ -144,6 +144,14 @@ The JavaScript preview of palettes (`webapp/static/palette.js`) repeats
 pixel for pixel; change both together (`tests/test_palette_js.py` checks
 it).
 
+### 5.1 Transitions
+
+`pxtransition.sh` makes the frames between two sprites. `pxtool.py morph` computes them (`morph_frames`): both sprites are put, unscaled, on a square canvas (the largest side, up to 8, or `--side`); the silhouette is the zero set of a blend of the two signed distance fields (`morph`) or an ordered-dither choice between the two masks (`dissolve`); every pixel takes the colour of one sprite or the other (the nearest opaque pixel's colour outside a sprite) according to an 8x8 Bayer threshold, so no new colour appears. Frames are written to `morph/frame_NN.png` (00 and the last are the sprites).
+
+With `--refine MODEL`, each middle frame goes through `pxmake.sh --init` (low denoise, one shared seed) into `refine_NN/`; the result is copied to `frames/frame_NN.png`. `pxtool.py transition-build` then assembles the folder: it uses a redrawn frame where there is one and the computed one otherwise, and writes `<name>_sNN.png`, `transition.png` (one row), `transition.json` and `transition.gif`.
+
+`transition.json` (`version` 1): `sheet`, `frame_width`, `frame_height`, `frame_count`, `columns`, `rows` (1), `fps`, `loop` (`none`, `loop`, `pingpong`), `play_order` (frame indexes, the ends of a ping-pong not repeated), `frames` (file names), `redrawn` (a flag per frame) The job's `job.txt` starts with `kind=transition`. Web app: `POST /api/transitions/preview` (computed frames as PNG data URLs, nothing saved) and `POST /api/transitions` (job kind `transition`, CPU lane, GPU lane with `refine`). `transition` is a working name: `is_variant` skips `transition.png`.
+
 ## 6. Training pipeline
 
 `train_lora.sh dataset` calls `pxmodel.py dataset`: every trained sprite

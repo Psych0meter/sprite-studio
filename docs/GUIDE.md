@@ -394,6 +394,21 @@ is the model, the LoRA and the date (`units-pxunit_e6-20261106`), so batches
 of other models or LoRAs never share a folder. *Preview the list*
 shows what will run and how long it should take on your card.
 
+### 5.4.1 Transitions
+
+The **Transitions** page makes the frames of an animation that turns one sprite into another (a unit growing, an item breaking, a door opening). Click the first and the last sprite: the animation plays in the preview straight away.
+
+- **Frames between**: how many frames come between the two sprites (1 to 64). The two sprites are the first and the last frame.
+- **Change**: *Morph the shape* moves the outline from one shape to the other; *Dissolve* cuts both shapes as they are. Either way, only the colours of your two sprites appear, so the result needs no clean-up.
+- **Speed**: slow ends, even, speeds up or slows down.
+- **Sprites sit**: in the middle, or on the same line (for walking or standing sprites).
+- **Plays**: loop, there and back, or once. **Frames per second** sets the speed of the GIF.
+- **Frame size**: empty means the largest sprite, up to a multiple of 8. Sprites are never scaled: they are put on a square canvas.
+
+*Make the transition* queues a job. It writes, in the result folder, the frames (`<name>_s00.png`...), `transition.png` (all the frames in one row: a sprite sheet), `transition.json` (frame size, frame count, speed, loop and play order, to cut the sheet in a game engine) and `transition.gif`.
+
+**Redraw the frames in between with the model** sends every middle frame to the model with a low *how far the model may change a frame* (0.35). The same seed is used for all of them, so they stay alike. A frame the model fails to draw keeps its computed version. This needs the model's LoRA and ComfyUI, and uses the GPU. Check the redrawn frames: models can invent details, so try a lower value if the animation flickers.
+
 ### 5.5 Comparing LoRAs
 
 **Compare LoRAs** renders the same test subjects (a new design and a

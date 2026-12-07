@@ -1015,7 +1015,7 @@ async function route() {
 }
 window.addEventListener("hashchange", route);
 // Pages that work on a model: an empty state instead when there is none yet.
-const NEEDS_MODEL = ["generate", "train", "batch", "loras", "palettes"];
+const NEEDS_MODEL = ["generate", "transitions", "train", "batch", "loras", "palettes"];
 
 // A <details> that stays open (or closed) when its page redraws, as the Train page does every few seconds.
 const OPEN_DETAILS = {};
@@ -1307,6 +1307,177 @@ routes.generate = async (main, _parts, params) => {
 function readFile(file) {
   return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
 }
+
+// ---------------------------------------------------------------- Transitions
+
+routes.transitions = async (main, _parts, params) => {
+  const f = Object.assign({
+    model: "", from: "", to: "", frames: 6, ease: "inout", mode: "morph", anchor: "center", size: "", fps: 10, loop: "loop",
+    name: "transition", refine: false, group: "", kind: "", extra: "", denoise: 0.35, seed: "", lora: "",
+  }, store.get("trans", {}), { from: "", to: "" });
+  if (params.get("model")) f.model = params.get("model");
+  if (params.get("from")) f.from = params.get("from");
+  const m0 = modelById(f.model);
+  f.model = m0.id;
+  const remember = () => store.set("trans", Object.assign({}, f, { from: "", to: "" }));
+
+  main.append(head("Transitions", "Frames that turn one sprite into another, as a sprite sheet and a GIF, for animations. The frames are computed from the two sprites; the model can redraw them so they look drawn."));
+  const layout = h("div", { class: "grid-form" });
+  const form = h("form", { class: "panel", onsubmit: (e) => { e.preventDefault(); submit(); } });
+  const side = h("div", { class: "stack" });
+  const pickerPanel = h("div", { class: "panel" });
+  const previewPanel = h("div", { class: "panel" });
+  const jobBox = h("div", { class: "stack" });
+  side.append(previewPanel, pickerPanel, jobBox);
+  layout.append(form, side);
+  main.append(layout);
+
+  let sprites = [];
+  let filter = "";
+  let pickFor = f.from ? "to" : "from";  // the sprite the next click on the list sets
+  let timer = null, previewSeq = 0, preview = null;
+  onLeave(() => { clearInterval(timer); if (panel) panel.stop(); });
+  let panel = null;
+
+  const loadSprites = async () => {
+    const d = await api("/models/" + f.model).catch(() => null);
+    sprites = d ? d.sprites : [];
+  };
+
+  const drawPreview = () => {
+    clearInterval(timer);
+    previewPanel.innerHTML = "";
+    previewPanel.append(h("div", { class: "panel-head" }, h("h2", {}, "Preview")));
+    if (!f.from || !f.to) { previewPanel.append(h("p", { class: "muted small" }, "Pick the first and the last sprite in the list below.")); return; }
+    if (!preview) { previewPanel.append(h("p", { class: "muted small" }, "Computing...")); return; }
+    const big = h("img", { class: "px", style: { width: "192px", height: "192px", imageRendering: "pixelated", background: "var(--panel-2, #222)" }, alt: "" });
+    const order = (() => { const o = preview.frames.map((_, i) => i); return preview.loop === "pingpong" && o.length > 2 ? o.concat(o.slice(1, -1).reverse()) : o; })();
+    let at = 0;
+    const show = () => { big.src = preview.frames[order[at]]; at = (at + 1) % order.length; };
+    show();
+    timer = setInterval(show, Math.round(1000 / preview.fps));
+    previewPanel.append(big,
+      h("div", { class: "sprite-row", style: { marginTop: "10px" } }, preview.frames.map((u, i) => h("div", { class: "tile" },
+        h("img", { class: "px", src: u, style: { width: "64px", height: "64px", imageRendering: "pixelated" }, alt: "" }),
+        h("span", { class: "small muted" }, i === 0 ? "first" : i === preview.frames.length - 1 ? "last" : String(i))))),
+      h("p", { class: "hint" }, `${preview.frames.length} frames of ${preview.side}×${preview.side} px. The redrawn version looks different: this is the computed one.`));
+  };
+  const refreshPreview = async () => {
+    const seq = ++previewSeq;
+    preview = null;
+    drawPreview();
+    if (!f.from || !f.to) return;
+    try {
+      const r = await api("/transitions/preview", { body: f });
+      if (seq === previewSeq) { preview = r; drawPreview(); }
+    } catch (e) {
+      if (seq === previewSeq) { previewPanel.innerHTML = ""; previewPanel.append(h("div", { class: "note bad" }, e.message || String(e))); }
+    }
+  };
+
+  const drawSide = () => {
+    pickerPanel.innerHTML = "";
+    const list = sprites.filter((s) => s.name.includes(filter));
+    pickerPanel.append(h("div", { class: "panel-head" }, h("h2", {}, "Sprites"),
+      h("input", { type: "text", placeholder: "Filter", value: filter, style: { width: "140px" }, oninput: (e) => { filter = e.target.value; drawSide(); } })));
+    pickerPanel.append(h("p", { class: "hint" }, "Click a sprite to set the ", h("b", {}, pickFor === "from" ? "first" : "last"), " one."));
+    if (!sprites.length) pickerPanel.append(h("div", { class: "note warn" }, "This model has no sprites yet. ", h("a", { href: "#/models/" + f.model }, "Add some in Models"), "."));
+    pickerPanel.append(h("div", { class: "picker" }, list.map((s) => h("div", {
+      class: "pick" + (f.from === s.path || f.to === s.path ? " on" : ""), title: `${s.name} (${s.w}×${s.h})`, tabindex: 0,
+      onclick: () => { f[pickFor] = s.path; pickFor = pickFor === "from" ? "to" : "from"; draw(); drawSide(); refreshPreview(); },
+    }, h("img", { class: "px", src: fileUrl(s.path), alt: "", loading: "lazy" }), h("span", {}, s.name.replace(/\.png$/, ""))))));
+  };
+
+  const num = (id, label, key, min, max, step, hint) => h("div", { class: "field" }, h("label", { for: id }, label),
+    h("input", { id, type: "number", min, max, step, value: f[key], onchange: (e) => { f[key] = e.target.value; remember(); refreshPreview(); } }),
+    hint ? h("div", { class: "hint" }, hint) : null);
+  const choose = (label, key, opts, hint) => h("div", { class: "field" }, h("span", { class: "label" }, label),
+    seg(opts, f[key], (v) => { f[key] = v; remember(); refreshPreview(); }), hint ? h("div", { class: "hint" }, hint) : null);
+
+  const draw = () => {
+    form.innerHTML = "";
+    const m = modelById(f.model);
+    form.append(h("div", { class: "field" }, h("span", { class: "label" }, "Sprites from"),
+      h("div", { class: "chips" }, visibleModels().map((x) => h("button", { type: "button", class: "chip" + (x.id === f.model ? " on" : ""),
+        onclick: async () => { f.model = x.id; f.from = ""; f.to = ""; f.group = ""; f.kind = ""; f.lora = ""; remember(); await busyWhile([form, side], loadSprites); draw(); drawSide(); refreshPreview(); } }, x.label)))));
+    form.append(h("div", { class: "inline-fields", style: { marginTop: "14px" } },
+      h("div", { class: "field" }, h("span", { class: "label" }, "First"), h("div", { class: "mono small" }, f.from ? f.from.split("/").pop() : "not picked"),
+        h("button", { type: "button", class: "btn sm", onclick: () => { pickFor = "from"; drawSide(); } }, "Pick")),
+      h("div", { class: "field" }, h("span", { class: "label" }, "Last"), h("div", { class: "mono small" }, f.to ? f.to.split("/").pop() : "not picked"),
+        h("button", { type: "button", class: "btn sm", onclick: () => { pickFor = "to"; drawSide(); } }, "Pick")),
+      h("button", { type: "button", class: "btn sm", title: "Swap the two sprites", onclick: () => { [f.from, f.to] = [f.to, f.from]; draw(); drawSide(); refreshPreview(); } }, "Swap")));
+    form.append(h("div", { class: "inline-fields", style: { marginTop: "14px" } },
+      num("t-frames", "Frames between", "frames", 1, 64, 1, "Without the two sprites."),
+      num("t-fps", "Frames per second", "fps", 1, 60, 1),
+      num("t-size", "Frame size (px)", "size", 8, 1024, 8, "Empty: the largest sprite, up to 8.")));
+    form.append(choose("Change", "mode", [{ id: "morph", label: "Morph the shape" }, { id: "dissolve", label: "Dissolve" }],
+      "Morph moves the outline from one shape to the other. Dissolve cuts both shapes as they are."));
+    form.append(choose("Speed", "ease", [{ id: "inout", label: "Slow ends" }, { id: "linear", label: "Even" }, { id: "in", label: "Speeds up" }, { id: "out", label: "Slows down" }]));
+    form.append(choose("Sprites sit", "anchor", [{ id: "center", label: "In the middle" }, { id: "bottom", label: "On the same line" }],
+      "On the same line suits walking or standing sprites."));
+    form.append(choose("Plays", "loop", [{ id: "loop", label: "Loop" }, { id: "pingpong", label: "There and back" }, { id: "none", label: "Once" }]));
+    form.append(h("div", { class: "field" }, h("label", { for: "t-name" }, "Name"),
+      h("input", { id: "t-name", type: "text", value: f.name, onchange: (e) => { f.name = e.target.value.trim() || "transition"; remember(); } })));
+    form.append(h("label", { class: "check", style: { marginTop: "10px" } },
+      h("input", { type: "checkbox", checked: f.refine, onchange: (e) => { f.refine = e.target.checked; remember(); draw(); } }), "Redraw the frames in between with the model"));
+    if (f.refine) {
+      if (!m.groups.some((g) => g.id === f.group)) f.group = (m.groups.find((g) => g.enabled) || m.groups[0] || {}).id || "";
+      if (m.kinds.length && !m.kinds.some((k) => k.id === f.kind)) f.kind = m.kinds[0].id;
+      form.append(loraNote(m, f.lora));
+      form.append(h("div", { class: "inline-fields" },
+        h("div", { class: "field" }, h("label", { for: "t-group" }, "Group"),
+          h("select", { id: "t-group", onchange: (e) => { f.group = e.target.value; remember(); } },
+            m.groups.map((x) => h("option", { value: x.id, selected: x.id === f.group }, x.label)))),
+        m.kinds.length ? h("div", { class: "field" }, h("label", { for: "t-kind" }, "Kind"),
+          h("select", { id: "t-kind", onchange: (e) => { f.kind = e.target.value; remember(); } },
+            m.kinds.map((x) => h("option", { value: x.id, selected: x.id === f.kind }, `${x.label} (${x.size} px)`)))) : null));
+      form.append(h("div", { class: "field" }, h("label", { for: "t-extra" }, "What the sprite is (optional)"),
+        h("input", { id: "t-extra", type: "text", value: f.extra, onchange: (e) => { f.extra = e.target.value; remember(); } })));
+      form.append(h("div", { class: "inline-fields" },
+        h("div", { class: "field" }, h("label", { for: "t-den" }, "How far the model may change a frame"),
+          h("input", { id: "t-den", type: "number", min: 0.1, max: 0.9, step: 0.05, value: f.denoise, onchange: (e) => { f.denoise = e.target.value; remember(); } }),
+          h("div", { class: "hint" }, "Low keeps the computed frame; high redraws more.")),
+        h("div", { class: "field" }, h("label", { for: "t-seed" }, "Seed"),
+          h("input", { id: "t-seed", type: "number", value: f.seed, placeholder: "random", onchange: (e) => { f.seed = e.target.value; remember(); } }),
+          h("div", { class: "hint" }, "One seed for every frame keeps them alike."))));
+    }
+    form.append(h("div", { class: "row", style: { marginTop: "14px" } }, h("button", { class: "btn primary", type: "submit" }, f.refine ? "Make the transition (GPU)" : "Make the transition")));
+  };
+
+  const submit = async () => {
+    if (!f.from || !f.to) return toast("Pick the two sprites.", true);
+    const body = Object.assign({}, f, {
+      refine: f.refine ? { model: f.model, group: f.group, kind: f.kind, extra: f.extra, denoise: f.denoise, seed: f.seed, lora: f.lora } : null,
+    });
+    const job = await attempt(() => api("/transitions", { body }), "Queued");
+    if (!job) return;
+    if (panel) panel.stop();
+    jobBox.innerHTML = "";
+    panel = jobPanel(job.id, async () => {
+      const r = await api("/jobs/" + job.id);
+      if (r.result) showResult(r.result);
+    });
+    jobBox.append(panel);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const showResult = (r) => {
+    const base = r.path.replace(/\/$/, "");
+    jobBox.append(h("div", { class: "panel" },
+      h("div", { class: "panel-head" }, h("h2", {}, "Result"), h("a", { class: "btn sm", href: "#/results?path=" + encodeURIComponent(r.path) }, "Open in Results")),
+      h("img", { src: fileUrl(base + "/transition.gif"), style: { imageRendering: "pixelated", maxWidth: "100%" }, alt: "The animation" }),
+      h("div", { class: "row", style: { marginTop: "10px" } },
+        h("a", { class: "btn sm", href: fileUrl(base + "/transition.png"), download: "transition.png" }, "Sprite sheet (PNG)"),
+        h("a", { class: "btn sm", href: fileUrl(base + "/transition.json"), download: "transition.json" }, "Sheet data (JSON)"),
+        h("a", { class: "btn sm", href: fileUrl(base + "/transition.gif"), download: "transition.gif" }, "GIF")),
+      h("div", { class: "sprite-row", style: { marginTop: "10px" } }, r.variants.map((v) => tile(v, {})))));
+  };
+
+  await loadPicks();
+  await loadSprites();
+  draw();
+  drawSide();
+  refreshPreview();
+};
 
 // ---------------------------------------------------------------- Results
 

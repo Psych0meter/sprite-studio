@@ -622,3 +622,26 @@ def test_storage_retention_zero_keeps_everything(tmp_path):
     d = tmp_path / ".bin" / f"{int((time.time() - 400 * 86400) * 1e9)}_x"
     d.mkdir(parents=True)
     assert storage.purge_bin(tmp_path / ".bin", 0) == {"count": 0, "bytes": 0} and d.exists()
+
+
+def test_transitions_preview_and_job(client, env):
+    from conftest import make_sprite
+
+    a = make_sprite(env["input"] / "a.png", 32, (200, 60, 60))
+    b = make_sprite(env["input"] / "b.png", 40, (60, 60, 200))
+    body = {"from": str(a), "to": str(b), "frames": 3, "loop": "pingpong"}
+    r = client.post("/api/transitions/preview", json=body)
+    assert r.status_code == 200
+    d = r.json()
+    assert len(d["frames"]) == 5 and d["frames"][0].startswith("data:image/png;base64,") and d["side"] % 8 == 0
+    for bad in ({"frames": 0}, {"frames": 65}, {"mode": "x"}, {"fps": 99}, {"size": 12}, {"from": ""}):
+        assert client.post("/api/transitions/preview", json={**body, **bad}).status_code == 400
+    assert client.post("/api/transitions/preview", json={**body, "from": "/etc/passwd"}).status_code in (400, 403, 404)
+    j = client.post("/api/transitions", json={**body, "name": "walk"})
+    assert j.status_code == 200, j.text
+    job = j.json()
+    assert job["kind"] == "transition" and job["lane"] == "cpu" and "Transition" in job["title"]
+    assert client.post("/api/transitions", json={**body, "refine": {"model": "nope", "group": "x"}}).status_code in (
+        400,
+        404,
+    )
