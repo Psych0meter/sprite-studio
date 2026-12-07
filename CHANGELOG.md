@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Transitions**: the preview can be downloaded: each frame as a PNG (the link under it), or the whole preview in one zip with the frames, the sprite sheet, its json and the gif, as a job would make them. The preview is the computed version, before any redrawing by the model.
+
 ### Fixed
 
 - **Base models**: downloading from a Hugging Face page address (`.../blob/...`) fetched the web page and failed with a confusing "not a checkpoint" message. The page address is now turned into the file address, and a download that is not a checkpoint says what it was: a web page, or a LoRA (which goes in ComfyUI's `models/loras`, not in the bases).

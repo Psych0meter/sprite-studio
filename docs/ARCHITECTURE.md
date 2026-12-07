@@ -154,7 +154,7 @@ it).
 
 With `--refine MODEL`, each middle frame goes through `pxmake.sh --init` (low denoise, one shared seed) into `refine_NN/`; the result is copied to `frames/frame_NN.png`. `pxtool.py transition-build` then assembles the folder: it uses a redrawn frame where there is one and the computed one otherwise, and writes `<name>_sNN.png`, `transition.png` (one row), `transition.json` and `transition.gif`.
 
-`transition.json` (`version` 1): `sheet`, `frame_width`, `frame_height`, `frame_count`, `columns`, `rows` (1), `fps`, `loop` (`none`, `loop`, `pingpong`), `play_order` (frame indexes, the ends of a ping-pong not repeated), `frames` (file names), `redrawn` (a flag per frame) The job's `job.txt` starts with `kind=transition`. Web app: `POST /api/transitions/preview` (computed frames as PNG data URLs, nothing saved) and `POST /api/transitions` (job kind `transition`, CPU lane, GPU lane with `refine`). `transition` is a working name: `is_variant` skips `transition.png`.
+`transition.json` (`version` 1): `sheet`, `frame_width`, `frame_height`, `frame_count`, `columns`, `rows` (1), `fps`, `loop` (`none`, `loop`, `pingpong`), `play_order` (frame indexes, the ends of a ping-pong not repeated), `frames` (file names), `redrawn` (a flag per frame) The job's `job.txt` starts with `kind=transition`. Web app: `POST /api/transitions/preview` (computed frames as PNG data URLs, nothing saved), `GET /api/transitions/preview.zip?q=<request as JSON>` (the same preview as a zip: the frames, `transition.png/json/gif`) and `POST /api/transitions` (job kind `transition`, CPU lane, GPU lane with `refine`). `transition` is a working name: `is_variant` skips `transition.png`.
 
 ## 6. Training pipeline
 

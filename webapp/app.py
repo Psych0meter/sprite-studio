@@ -2377,10 +2377,8 @@ def transition_sprites(b: dict) -> tuple[Path, Path]:
     return safe_path(b["from"], write=False), safe_path(b["to"], write=False)
 
 
-@app.post("/api/transitions/preview")
-async def api_transitions_preview(request: Request):
-    """The computed frames between two sprites, as PNG data URLs (nothing is saved)."""
-    b = await request.json()
+def transition_preview(b: dict) -> tuple[dict, dict]:
+    """The checked options and the computed frames (`morph_frames`) of a transition request."""
     o = transition_options(b)
     pa, pb = transition_sprites(b)
     try:
@@ -2399,12 +2397,52 @@ async def api_transitions_preview(request: Request):
             )
     except (OSError, UnidentifiedImageError, ValueError) as e:
         raise HTTPException(400, str(e)) from e
+    return o, r
+
+
+@app.post("/api/transitions/preview")
+async def api_transitions_preview(request: Request):
+    """The computed frames between two sprites, as PNG data URLs (nothing is saved)."""
+    o, r = transition_preview(await request.json())
     urls = []
     for im in [r["start"], *r["frames"], r["end"]]:
         buf = io.BytesIO()
         im.save(buf, "PNG")
         urls.append("data:image/png;base64," + base64.b64encode(buf.getvalue()).decode())
     return {"side": r["side"], "frames": urls, "fps": o["fps"], "loop": o["loop"]}
+
+
+@app.get("/api/transitions/preview.zip")
+def api_transitions_preview_zip(q: str):
+    """The previewed transition as a zip, the files a job would make: the frames (`<name>_sNN.png`), `transition.png`
+    (the sprite sheet), `transition.json` and `transition.gif`. `q` is the preview request as JSON."""
+    import tempfile
+    import zipfile
+
+    try:
+        b = json.loads(q)
+    except ValueError:
+        raise HTTPException(400, "q: a JSON object") from None
+    if not isinstance(b, dict):
+        raise HTTPException(400, "q: a JSON object")
+    o, r = transition_preview(b)
+    name = name_ok(b.get("name") or "transition")
+    frames = [r["start"], *r["frames"], r["end"]]
+    names = [f"{name}_s{i:02d}.png" for i in range(len(frames))]
+    buf = io.BytesIO()
+    with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        pxtool.write_transition(frames, os.path.join(tmp, "transition"), o["fps"], o["loop"], names, {})
+        for f in sorted(os.listdir(tmp)):
+            z.write(os.path.join(tmp, f), f)
+        for nm, im in zip(names, frames, strict=True):
+            fb = io.BytesIO()
+            im.save(fb, "PNG")
+            z.writestr(nm, fb.getvalue())
+    return Response(
+        buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{name}_preview.zip"'},
+    )
 
 
 @app.post("/api/transitions")

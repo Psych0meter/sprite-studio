@@ -721,3 +721,25 @@ def test_a_result_with_an_animation_points_to_its_gif(client, env):
     plain = env["output"] / "plain_1"
     plain.mkdir()
     assert client.get("/api/results/detail", params={"path": str(plain)}).json()["animation"] == ""
+
+
+def test_the_transition_preview_downloads_as_a_zip(client, env):
+    import io
+    import json as _json
+    import zipfile
+
+    from conftest import make_sprite
+
+    a = make_sprite(env["input"] / "a.png", 32, (200, 60, 60))
+    b = make_sprite(env["input"] / "b.png", 32, (60, 60, 200))
+    body = {"from": str(a), "to": str(b), "frames": 3, "name": "walk"}
+    r = client.get("/api/transitions/preview.zip", params={"q": _json.dumps(body)})
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    assert "walk_preview.zip" in r.headers["content-disposition"]
+    names = set(zipfile.ZipFile(io.BytesIO(r.content)).namelist())
+    assert {f"walk_s{i:02d}.png" for i in range(5)} <= names
+    assert {"transition.png", "transition.json", "transition.gif"} <= names
+    assert client.get("/api/transitions/preview.zip", params={"q": "nope"}).status_code == 400
+    assert (
+        client.get("/api/transitions/preview.zip", params={"q": _json.dumps({**body, "frames": 0})}).status_code == 400
+    )

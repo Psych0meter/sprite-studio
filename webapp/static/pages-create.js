@@ -332,7 +332,11 @@ routes.transitions = async (main, _parts, params) => {
     previewPanel.append(big,
       h("div", { class: "sprite-row mt-3" }, preview.frames.map((u, i) => h("div", { class: "tile" },
         h("img", { class: "px", src: u, style: { width: "64px", height: "64px", imageRendering: "pixelated" }, alt: "" }),
-        h("span", { class: "small muted" }, i === 0 ? "first" : i === preview.frames.length - 1 ? "last" : String(i))))),
+        h("span", { class: "small muted" }, i === 0 ? "first" : i === preview.frames.length - 1 ? "last" : String(i)),
+        h("a", { class: "small", href: u, download: `${f.name || "transition"}_s${String(i).padStart(2, "0")}.png`, title: "Download this frame (PNG)" }, "PNG")))),
+      h("div", { class: "row mt-3" },
+        h("a", { class: "btn sm", href: "/api/transitions/preview.zip?q=" + encodeURIComponent(JSON.stringify(f)),
+          title: "The frames, the sprite sheet, its json and the gif of this preview, in one zip" }, "Download the preview (zip)")),
       h("p", { class: "hint" }, `${preview.frames.length} frames of ${preview.side}×${preview.side} px. The redrawn version looks different: this is the computed one.`));
   };
   const refreshPreview = async () => {
